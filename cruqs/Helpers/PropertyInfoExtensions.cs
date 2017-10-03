@@ -11,61 +11,63 @@ namespace cruqs.helpers
     public static class PropertyInfoExtensions
     {
         // Lazyness and ConcurrentDictionaries are used to avoid concurrency issues, we migth be able to remove laziness for a performance increase
-        private static readonly ConcurrentDictionary<Type, Lazy<Dictionary<string, PropertyInfo>>> _propInfoCache = new ConcurrentDictionary<Type, Lazy<Dictionary<string, PropertyInfo>>>();
+        private static readonly Dictionary<Type, Dictionary<string, PropertyInfo>> _propInfoCache = new Dictionary<Type, Dictionary<string, PropertyInfo>>(31);
         public static PropertyInfo GetCachedProperty(this Type type, string propertyName)
         {
             // Get our cached properties for the given type, if we haven't cached anything yet for the given type yet, then create a new dict for that type
-            var typeProperties = _propInfoCache.GetOrAdd(type, (t) =>
+            try
             {
-                return new Lazy<Dictionary<string, PropertyInfo>>(() =>
-                {
-                    return new Dictionary<string, PropertyInfo>(type.GetProperties().ToDictionary((p) =>p.Name, (p) =>p));
-                });
-            }).Value;
-            
-            return typeProperties[propertyName];
+                return _propInfoCache[type][propertyName];
+            }
+            catch(Exception ex)
+            {
+                 var propInfo = _propInfoCache[type] = type.GetProperties().ToDictionary((p) =>p.Name, (p) =>p);
+                return propInfo[propertyName];
+            }
         }
 
-        public static PropertyInfo[] GetCachedProperties(this Type type)
+        public static Dictionary<string, PropertyInfo> GetCachedProperties(this Type type)
         {
             // Get our cached properties for the given type, if we haven't cached anything yet for the given type yet, then create a new dict for that type
-            var typeProperties = _propInfoCache.GetOrAdd(type, (t) =>
+            try{
+                return _propInfoCache[type];
+            }
+            catch(Exception ex)
             {
-                return new Lazy<Dictionary<string, PropertyInfo>>(() =>
-                {
-                    return new Dictionary<string, PropertyInfo>(type.GetProperties().ToDictionary((p) =>p.Name, (p) =>p));
-                });
-            }).Value;
-            
-            return typeProperties.Values.ToArray();
+                var propInfos = _propInfoCache[type] = type.GetProperties().ToDictionary((p) =>p.Name, (p) =>p);
+                return propInfos;
+            }
         }
 
-        private static readonly ConcurrentDictionary<PropertyInfo, Lazy<Delegate>> _propGetterCache = new ConcurrentDictionary<PropertyInfo, Lazy<Delegate>>();
+        private static readonly Dictionary<PropertyInfo, Delegate> _propGetterCache = new Dictionary<PropertyInfo, Delegate>(31);
         public static Func<T, object> PropertyGetter<T>(this PropertyInfo propertyInfo)
         {
-            var propGetter = _propGetterCache.GetOrAdd(propertyInfo, (pi) => new Lazy<Delegate>(() =>
+            try
             {
-                return Delegate.CreateDelegate(typeof(Func<T, object>), propertyInfo.GetGetMethod(nonPublic: true));
-            }));
-            
-            return (Func<T, object>) propGetter.Value;
+                return (Func<T, object>) _propGetterCache[propertyInfo];
+            }
+            catch(Exception ex)
+            {
+                var getterDelegate = _propGetterCache[propertyInfo] = Delegate.CreateDelegate(typeof(Func<T, object>), propertyInfo.GetGetMethod(nonPublic: true));
+                return (Func<T, object>) getterDelegate;
+            }
         }
 
-        private static readonly ConcurrentDictionary<PropertyInfo, Lazy<Delegate>> _propSetterCache = new ConcurrentDictionary<PropertyInfo, Lazy<Delegate>>();
+        private static readonly Dictionary<PropertyInfo, Delegate> _propSetterCache = new Dictionary<PropertyInfo, Delegate>(31);
         public static Action<T, object> PropertySetter<T>(this PropertyInfo propertyInfo)
         {
-            var propSetter = _propSetterCache.GetOrAdd(propertyInfo, (pi) => new Lazy<Delegate>(() =>
+            try{
+                return (Action<T, object>) _propSetterCache[propertyInfo];
+            }
+            catch(Exception ex)
             {
+
                 var instanceExpression = Expression.Parameter(propertyInfo.DeclaringType, "i");
                 var argument = Expression.Parameter(typeof(object), "a");
                 var setterCall = Expression.Call(instanceExpression,propertyInfo.GetSetMethod(),Expression.Convert(argument, propertyInfo.PropertyType));
-                return Expression.Lambda(setterCall, instanceExpression, argument).Compile();
-                // var parameterType = propertyInfo.GetSetMethod().GetParameters()[0].ParameterType;
-                // var delegateType = typeof(Action<,>).MakeGenericType(typeof(T), parameterType);
-                // return Delegate.CreateDelegate(delegateType, propertyInfo.GetSetMethod(), false);
-            }));
-
-            return (Action<T, object>) propSetter.Value;
+                var setterDelegate = _propSetterCache[propertyInfo] = Expression.Lambda(setterCall, instanceExpression, argument).Compile();
+                return (Action<T, object>) setterDelegate;
+            }
         }
     }
 }

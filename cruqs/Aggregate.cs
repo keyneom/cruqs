@@ -87,9 +87,10 @@ namespace cruqs
 
         private TFlatModel ApplyUpdatesToState(TFlatModel state, Dictionary<PropertyName, PropertyValue> updates)
         {
+            var properties = state.GetType().GetCachedProperties();
             foreach(var update in updates)
             {
-                var property = state.GetType().GetCachedProperty(update.Key);
+                var property = properties[update.Key];
                 var val = TypeDescriptor.GetConverter(property.PropertyType).ConvertFromString(update.Value);
                 property.PropertySetter<TFlatModel>()(state, val);
             }

@@ -3,6 +3,7 @@ using Xunit;
 using cruqs.helpers;
 using System.Threading;
 using System.Diagnostics;
+using System.Collections.Generic;
 
 namespace cruqs.test
 {
@@ -27,38 +28,41 @@ namespace cruqs.test
                 StringData = "RandomString"
             };
 
-            var start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 1000000; i++)
+            Time(() =>
             {
                 var stringDataVal = t.StringData;
-            }
-            Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000) + " :Direct");
-            
-            var stringData = t.GetType().GetCachedProperty("StringData");
+            }, "Direct");
 
-            var getterMethod = stringData.GetGetMethod();
             var p = new object[0];
-            start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 1000000; i++)
+            Time(() =>
             {
+                var stringData = t.GetType().GetProperty("StringData");
+                var getterMethod = stringData.GetGetMethod();
                 var stringDataVal = getterMethod.Invoke(t, p);
-            }
-            Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :ReflectionInvoke");
+            }, "ReflectionInvoke");
 
-            start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 1000000; i++)
+            Time(() =>
             {
+                var stringData = t.GetType().GetProperty("StringData");
                 var stringDataVal = stringData.GetValue(t,p);
-            }
-            Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :ReflectionValue");
-
-            var stringDataGetter = stringData.PropertyGetter<TestFlatModel>();
-            start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 1000000; i++)
+            }, "ReflectionValue");
+            
+            var stringDataCached = t.GetType().GetCachedProperties();
+            Time(() =>
             {
+                var stringDataGetter = stringDataCached["StringData"].PropertyGetter<TestFlatModel>();
                 var stringDataVal = stringDataGetter(t);
+            }, "Delegate");
+        }
+
+        void Time(Action thingToTime, string name)
+        {
+            var start = DateTime.UtcNow.Ticks;
+            for (var i = 0; i < 10000000; i++)
+            {
+                thingToTime();
             }
-            Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :Delegate");
+            Console.WriteLine($"{((DateTime.UtcNow.Ticks - start)/10000)} :{name}");
         }
 
         [Fact]
@@ -72,34 +76,35 @@ namespace cruqs.test
             };
 
             var start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 1000000; i++)
+            for (var i = 0; i < 10000000; i++)
             {
                 t.StringData = "1";
             }
             Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :Direct");
             
-            var stringData = t.GetType().GetCachedProperty("StringData");
-
-            var setterMethod = stringData.GetSetMethod();
             var p = new object[1]{"1"};
             start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 1000000; i++)
+            for (var i = 0; i < 10000000; i++)
             {
+                var stringData = t.GetType().GetCachedProperty("StringData");
+                var setterMethod = stringData.GetSetMethod();
                 setterMethod.Invoke(t,p);
             }
             Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :ReflectionInvoke");
 
             start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 1000000; i++)
+            for (var i = 0; i < 10000000; i++)
             {
+                var stringData = t.GetType().GetCachedProperty("StringData");
                 stringData.SetValue(t,"1");
             }
             Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :ReflectionValue");
 
-            var stringDataSetter = stringData.PropertySetter<TestFlatModel>();
+            var properties = t.GetType().GetCachedProperties();
             start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 1000000; i++)
+            for (var i = 0; i < 10000000; i++)
             {
+                var stringDataSetter = properties["StringData"].PropertySetter<TestFlatModel>();
                 stringDataSetter(t, "1");
             }
             Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :Expression");
