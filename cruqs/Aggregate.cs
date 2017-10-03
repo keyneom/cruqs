@@ -1,0 +1,133 @@
+﻿using System;
+using System.ComponentModel;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using cruqs.helpers;
+
+namespace cruqs
+{
+    using PropertyName = System.String;
+    using PropertyValue = System.String;
+
+    public interface IAggregate
+    {
+        Task<ICommandResult> Validate(ICommandResult commandResult);
+
+        Task AttachToParent();
+        Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel;
+
+        Task<IEnumerable<IFact>> GetFacts(ICommand command);
+        Task ApplyFacts(IEnumerable<IFact> facts, bool toPersistedState);
+    }
+
+    public interface IAggregate<TFlatModel> : IAggregate where TFlatModel : IFlatModel
+    {
+        TFlatModel InMemoryState { get; }
+        TFlatModel PersistedState { get; }
+    }
+
+    public abstract class Aggregate<TFlatModel> : IAggregate<TFlatModel> where TFlatModel : IFlatModel
+    {
+        public TFlatModel InMemoryState { get; set; }
+        public TFlatModel PersistedState { get; set; }
+
+        public HashSet<Type> HasOne = new HashSet<Type>();
+        private Dictionary<Type, IAggregate> HasOneNestedAggregates = new Dictionary<Type, IAggregate>();
+        public HashSet<Type> HasMany = new HashSet<Type>();
+        private Dictionary<Type, Dictionary<Guid, IAggregate>> HasManyNestedAggregates = new Dictionary<Type, Dictionary<Guid, IAggregate>>();
+
+        public virtual async Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel
+        {
+            if(HasOne.Contains(typeof(TNestedFlatModel)))
+            {
+                HasOneNestedAggregates[typeof(TNestedFlatModel)] = nestedAggregate;
+            }
+            else if (HasMany.Contains(typeof(TNestedFlatModel)))
+            {
+                if (!HasManyNestedAggregates.TryGetValue(typeof(TNestedFlatModel), out var existingNestedAggregates))
+                {
+                    HasManyNestedAggregates[typeof(TNestedFlatModel)] = existingNestedAggregates = new Dictionary<Guid, IAggregate>();
+                }
+                existingNestedAggregates[nestedAggregate.InMemoryState.Id] = nestedAggregate;
+            }
+            else
+            {
+                throw new NotImplementedException($"The NestedAggregate for the FlatModel: {typeof(TNestedFlatModel)} is neither in the HasOne nor in the HasMany sets. You probably want to add it to one of the two in order to get things working. If neither of those fit the situation well then you'll want to override and probably call this base method after and special casing.");
+            }
+        }
+
+        public virtual async Task ApplyFacts(IEnumerable<IFact> facts, bool toPersistedState)
+        {
+            foreach(var fact in facts)
+            {
+                await ApplyFact(fact, toPersistedState: toPersistedState);
+            }
+        }
+
+        public async Task ApplyFact(IFact fact, bool toPersistedState)
+        {
+            switch(fact)
+            {
+                case Created<TFlatModel> created:
+                    InMemoryState = (TFlatModel) created.Entity.Clone();
+                    PersistedState = toPersistedState ? (TFlatModel) created.Entity.Clone() : PersistedState;
+                    break;
+                case Updated<TFlatModel> updated:
+                    InMemoryState = ApplyUpdatesToState(InMemoryState, updated.Updates);
+                    PersistedState = toPersistedState ? ApplyUpdatesToState(PersistedState, updated.Updates) : PersistedState;
+                    break;
+                case Deleted<TFlatModel> deleted:
+                    InMemoryState.Deleted = true;
+                    PersistedState.Deleted = toPersistedState ? true : PersistedState.Deleted;
+                    break;
+                default:
+                    throw new NotImplementedException($"Unknown fact type: {fact.GetType()}. You will need to override to add support!");
+            }
+        }
+
+        private TFlatModel ApplyUpdatesToState(TFlatModel state, Dictionary<PropertyName, PropertyValue> updates)
+        {
+            foreach(var update in updates)
+            {
+                var property = state.GetType().GetCachedProperty(update.Key);
+                var val = TypeDescriptor.GetConverter(property.PropertyType).ConvertFromString(update.Value);
+                property.PropertySetter<TFlatModel>()(state, val);
+            }
+            return state;
+        }
+
+        public abstract Task AttachToParent();
+
+        public virtual async Task<IEnumerable<IFact>> GetFacts(ICommand command)
+        {
+            var facts = new List<IFact>();
+
+            switch(command)
+            {
+                case Create<TFlatModel> create:
+                    facts.Add(new Created<TFlatModel>(create.AggregateRootId, create.Entity));
+                    break;
+                case Update<TFlatModel> update:
+                    facts.Add(new Updated<TFlatModel>(update.AggregateRootId, update.EntityId, update.Updates));
+                    break;
+                case Delete<TFlatModel> delete:
+                    facts.Add(new Deleted<TFlatModel>(delete.AggregateRootId, delete.EntityId));
+                    break;
+                default:
+                    throw new NotImplementedException($"Unknown command type: {command.GetType()}. You will need to override to add support!");
+            }
+
+            return facts;
+        }
+
+        public virtual async Task<ICommandResult> Validate(ICommandResult commandResult)
+        {
+            if (InMemoryState == null)
+            {
+                commandResult.AddError("Aggregate is null.");
+            }
+
+            return commandResult;
+        }
+    }
+}
