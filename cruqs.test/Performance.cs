@@ -20,8 +20,33 @@ namespace cruqs.test
         }
 
         [Fact]
+        public void UpdatePerformance()
+        {
+            //while(!Debugger.IsAttached) Thread.Sleep(500);
+            Console.WriteLine("Update");
+            var t = new TestFlatModel()
+            {
+                StringData = "RandomString"
+            };
+            var u = new Dictionary<string, string>()
+            {
+                {"StringData", "Updated!"}
+            };
+            var u2 = new Dictionary<string, string>()
+            {
+                {"StringData", "Updated again!"}
+            };
+            
+            Time(() =>
+            {
+                typeof(TestFlatModel).Update(t, u);
+            }, "Update");
+        }
+
+        [Fact]
         public void GetterPerformance()
         {
+            // while(!Debugger.IsAttached) Thread.Sleep(500);
             Console.WriteLine("Get");
             var t = new TestFlatModel()
             {
@@ -53,16 +78,6 @@ namespace cruqs.test
                 var stringDataGetter = stringDataCached["StringData"].PropertyGetter<TestFlatModel>();
                 var stringDataVal = stringDataGetter(t);
             }, "Delegate");
-        }
-
-        void Time(Action thingToTime, string name)
-        {
-            var start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 10000000; i++)
-            {
-                thingToTime();
-            }
-            Console.WriteLine($"{((DateTime.UtcNow.Ticks - start)/10000)} :{name}");
         }
 
         [Fact]
@@ -108,6 +123,16 @@ namespace cruqs.test
                 stringDataSetter(t, "1");
             }
             Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :Expression");
+        }
+        
+        void Time(Action thingToTime, string name, int numberOfRuns = 10000000)
+        {
+            var start = DateTime.UtcNow.Ticks;
+            for (var i = 0; i < numberOfRuns; i++)
+            {
+                thingToTime();
+            }
+            Console.WriteLine($"{((DateTime.UtcNow.Ticks - start)/10000)} :{name}");
         }
     }
 }

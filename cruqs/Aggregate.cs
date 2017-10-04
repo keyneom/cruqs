@@ -73,8 +73,8 @@ namespace cruqs
                     PersistedState = toPersistedState ? (TFlatModel) created.Entity.Clone() : PersistedState;
                     break;
                 case Updated<TFlatModel> updated:
-                    InMemoryState = ApplyUpdatesToState(InMemoryState, updated.Updates);
-                    PersistedState = toPersistedState ? ApplyUpdatesToState(PersistedState, updated.Updates) : PersistedState;
+                    typeof(TFlatModel).Update(InMemoryState, updated.Updates);
+                    if (toPersistedState) typeof(TFlatModel).Update(PersistedState, updated.Updates);
                     break;
                 case Deleted<TFlatModel> deleted:
                     InMemoryState.Deleted = true;
@@ -83,18 +83,6 @@ namespace cruqs
                 default:
                     throw new NotImplementedException($"Unknown fact type: {fact.GetType()}. You will need to override to add support!");
             }
-        }
-
-        private TFlatModel ApplyUpdatesToState(TFlatModel state, Dictionary<PropertyName, PropertyValue> updates)
-        {
-            var properties = state.GetType().GetCachedProperties();
-            foreach(var update in updates)
-            {
-                var property = properties[update.Key];
-                var val = TypeDescriptor.GetConverter(property.PropertyType).ConvertFromString(update.Value);
-                property.PropertySetter<TFlatModel>()(state, val);
-            }
-            return state;
         }
 
         public abstract Task AttachToParent();

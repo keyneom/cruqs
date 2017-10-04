@@ -5,9 +5,13 @@ using System.Threading.Tasks;
 using System.Linq.Expressions;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
+using System.ComponentModel;
 
 namespace cruqs.helpers
 {
+    using PropertyName = System.String;
+    using PropertyValue = System.String;
+
     public static class PropertyInfoExtensions
     {
         // Lazyness and ConcurrentDictionaries are used to avoid concurrency issues, we migth be able to remove laziness for a performance increase
@@ -61,13 +65,48 @@ namespace cruqs.helpers
             }
             catch(Exception ex)
             {
-
                 var instanceExpression = Expression.Parameter(propertyInfo.DeclaringType, "i");
                 var argument = Expression.Parameter(typeof(object), "a");
                 var setterCall = Expression.Call(instanceExpression,propertyInfo.GetSetMethod(),Expression.Convert(argument, propertyInfo.PropertyType));
                 var setterDelegate = _propSetterCache[propertyInfo] = Expression.Lambda(setterCall, instanceExpression, argument).Compile();
                 return (Action<T, object>) setterDelegate;
             }
+        }
+
+        private static readonly Dictionary<Type, Delegate> _updaterCache = new Dictionary<Type, Delegate>();
+        public static void Update<T>(this Type type, T instance, Dictionary<PropertyName, PropertyValue> updates)
+        {
+            if (!_updaterCache.TryGetValue(type, out var updaterDelegate))
+            {
+                var updatesType = typeof(Dictionary<PropertyName, PropertyValue>);
+                var instanceArg = Expression.Parameter(type, "i");
+                var updatesArg = Expression.Parameter(updatesType, "u");
+                var containsKeyMethod = updatesType.GetMethod("ContainsKey");
+                var setterExpressions = new List<Expression>();
+                foreach(var propInfoKeyValuePair in type.GetCachedProperties())
+                {
+                    var propertyName = propInfoKeyValuePair.Key;
+                    var propertyInfo = propInfoKeyValuePair.Value;
+                    // u.ContainsKey(propertyName)
+                    var containsKeyExpression = Expression.Call(updatesArg, containsKeyMethod, Expression.Constant(propertyName));
+                    // u.Item[propertyName]
+                    var keyExpression = Expression.Property(updatesArg, "Item", new Expression[]{ Expression.Constant(propertyName) });
+                    var typeConverter = TypeDescriptor.GetConverter(propertyInfo.PropertyType);
+                    var typeConverterVariable = Expression.Constant(typeConverter);
+                    var converterMethod = TypeDescriptor.GetConverter(propertyInfo.PropertyType).GetType().GetMethod("ConvertFromString", new []{typeof(string)});
+                    // var convertedValue = TypeDescriptor.GetConverter(propertyInfo.PropertyType).ConvertFromString(u.Item[propertyName])
+                    var convertedValExpression = Expression.Call(typeConverterVariable, converterMethod, keyExpression);
+                    // i.PropertyName
+                    var propertyExpression = Expression.Property(instanceArg, propertyInfo);
+                    // u.ContainsKey(propertyName) ? convertedValue : i.PropertyName
+                    var ternaryExpression = Expression.Condition(containsKeyExpression, Expression.Convert(convertedValExpression, propertyInfo.PropertyType), propertyExpression);
+                    var setPropertyIfInUpdatesCall = Expression.Call(instanceArg, propertyInfo.GetSetMethod(), ternaryExpression);
+                    setterExpressions.Add(setPropertyIfInUpdatesCall);
+                }
+                var updateFromDictExpression = Expression.Block(setterExpressions);
+                updaterDelegate = _updaterCache[type] = Expression.Lambda(updateFromDictExpression, instanceArg, updatesArg).Compile();
+            }
+            ((Action<T, Dictionary<PropertyName, PropertyValue>>) updaterDelegate)(instance, updates);
         }
     }
 }
