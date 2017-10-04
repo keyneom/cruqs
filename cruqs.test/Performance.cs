@@ -4,6 +4,7 @@ using cruqs.helpers;
 using System.Threading;
 using System.Diagnostics;
 using System.Collections.Generic;
+using System.ComponentModel;
 
 namespace cruqs.test
 {
@@ -30,17 +31,37 @@ namespace cruqs.test
             };
             var u = new Dictionary<string, string>()
             {
-                {"StringData", "Updated!"}
+                {"StringData", "Updated!"},
+                {"BooleanData", "true"},
+                {"GuidData", Guid.NewGuid().ToString()},
+                {"IntegerData", "-13"},
+                {"DoubleData", "12.33333"},
+                {"DateTimeData", "2017-10-4"}
             };
-            var u2 = new Dictionary<string, string>()
+
+            Time(() =>
             {
-                {"StringData", "Updated again!"}
-            };
-            
+                t.StringData = u.ContainsKey("StringData") ? u["StringData"]: t.StringData;
+                t.BooleanData = u.ContainsKey("BooleanData") ? Boolean.Parse(u["BooleanData"]) : t.BooleanData;
+                t.GuidData = u.ContainsKey("GuidData") ? Guid.Parse(u["GuidData"]) : t.GuidData;
+                t.IntegerData = u.ContainsKey("IntegerData") ? int.Parse(u["IntegerData"]) : t.IntegerData;
+                t.DoubleData = u.ContainsKey("DoubleData") ? double.Parse(u["DoubleData"]) : t.DoubleData;
+                t.DateTimeData = u.ContainsKey("DateTimeData") ? DateTime.Parse(u["DateTimeData"]) : t.DateTimeData;
+            }, "Direct");
             Time(() =>
             {
                 typeof(TestFlatModel).Update(t, u);
             }, "Update");
+            Time(() =>
+            {
+                var properties = t.GetType().GetCachedProperties();
+                foreach(var update in u)
+                {
+                    var property = properties[update.Key];
+                    var val = TypeDescriptor.GetConverter(property.PropertyType).ConvertFromString(update.Value);
+                    property.PropertySetter<TestFlatModel>()(t, val);
+                }
+            }, "OldSchool");
         }
 
         [Fact]
