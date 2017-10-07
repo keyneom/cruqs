@@ -16,7 +16,7 @@ namespace cruqs
 
     public interface IAggregateRoot<TFlatModel> : IAggregateRoot, IAggregate<TFlatModel> where TFlatModel : IFlatModel { }
 
-    public class AggregateRoot<TFlatModel> : Aggregate<TFlatModel>, IAggregateRoot<TFlatModel> where TFlatModel : IFlatModel
+    public abstract class AggregateRoot<TFlatModel> : Aggregate<TFlatModel>, IAggregateRoot<TFlatModel> where TFlatModel : IFlatModel
     {
         public List<IFact> PersistedFacts { get; set; }
         public List<IFact> UnprocessedFacts { get; set; }
