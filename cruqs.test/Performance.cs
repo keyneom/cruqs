@@ -111,42 +111,34 @@ namespace cruqs.test
                 StringData = "RandomString"
             };
 
-            var start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 10000000; i++)
+            Time(() =>
             {
                 t.StringData = "1";
-            }
-            Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :Direct");
+            }, "Direct");
             
             var p = new object[1]{"1"};
-            start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 10000000; i++)
+            Time(() =>
             {
                 var stringData = t.GetType().GetCachedProperty("StringData");
                 var setterMethod = stringData.GetSetMethod();
                 setterMethod.Invoke(t,p);
-            }
-            Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :ReflectionInvoke");
+            }, "ReflectionInvoke");
+                
 
-            start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 10000000; i++)
-            {
-                var stringData = t.GetType().GetCachedProperty("StringData");
+            Time(() =>
+            {var stringData = t.GetType().GetCachedProperty("StringData");
                 stringData.SetValue(t,"1");
-            }
-            Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :ReflectionValue");
+            },"ReflectionValue");
 
             var properties = t.GetType().GetCachedProperties();
-            start = DateTime.UtcNow.Ticks;
-            for (var i = 0; i < 10000000; i++)
+            Time(() =>
             {
                 var stringDataSetter = properties["StringData"].PropertySetter<TestFlatModel>();
                 stringDataSetter(t, "1");
-            }
-            Console.WriteLine(((DateTime.UtcNow.Ticks - start)/10000)+" :Expression");
+            },"Expression");
         }
         
-        void Time(Action thingToTime, string name, int numberOfRuns = 10000000)
+        void Time(Action thingToTime, string name, int numberOfRuns = 1000000)
         {
             var start = DateTime.UtcNow.Ticks;
             for (var i = 0; i < numberOfRuns; i++)
