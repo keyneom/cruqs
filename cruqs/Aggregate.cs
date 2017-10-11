@@ -17,6 +17,7 @@ namespace cruqs
         Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel;
 
         Task<IEnumerable<IFact>> GetFacts(ICommand command);
+        Task ApplyFact(IFact fact, bool toPersistedState);
         Task ApplyFacts(IEnumerable<IFact> facts, bool toPersistedState);
     }
 
@@ -64,7 +65,7 @@ namespace cruqs
             }
         }
 
-        public async Task ApplyFact(IFact fact, bool toPersistedState)
+        public virtual async Task ApplyFact(IFact fact, bool toPersistedState)
         {
             switch(fact)
             {
@@ -114,6 +115,20 @@ namespace cruqs
             if (InMemoryState == null)
             {
                 commandResult.AddError("Aggregate is null.");
+            }
+
+            // Each Aggregate ensures that all of it's children are validated as well
+            foreach(var nestedAggregate in HasOneNestedAggregates.Values)
+            {
+                await nestedAggregate.Validate(commandResult);
+            }
+
+            foreach(var nestedAggregateGrouping in HasManyNestedAggregates.Values)
+            {
+                foreach(var nestedAggregate in nestedAggregateGrouping.Values)
+                {
+                    await nestedAggregate.Validate(commandResult);
+                }
             }
 
             return commandResult;
