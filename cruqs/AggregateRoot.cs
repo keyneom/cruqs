@@ -26,10 +26,13 @@ namespace cruqs
 
         protected AggregateRoot(IAggregateInstanceProvider aggregateInstanceProvider)
         {
+            PersistedFacts = new List<IFact>();
+            UnprocessedFacts = new List<IFact>();
+
             _aggregateInstanceProvider = aggregateInstanceProvider;
         }
 
-        public override async Task AttachToParent()
+        public override async Task AttachToParent(bool toPersistedState)
         {
             // Since we are the RootAggregate we don't need to attach to a parent
         }
@@ -45,6 +48,8 @@ namespace cruqs
             // This must opperate against all nestes aggregates as well, so we need to replay everything
             UnprocessedFacts = UnprocessedFacts.Except(factsToUndo).ToList();
             var remainingFacts = PersistedFacts.Union(UnprocessedFacts);
+            // This is probably the only time this needs to be called
+            ResetNestedAggregates();
             return ApplyFacts(remainingFacts, toPersistedState: false);
         }
 
@@ -60,6 +65,7 @@ namespace cruqs
             }
             finally
             {
+                // TODO: move this up to the AggregateInstanceProvider/Mediator
                 if (result.Status == ResultStatus.Success)
                 {
                     PersistedFacts.AddRange(UnprocessedFacts);
@@ -104,7 +110,7 @@ namespace cruqs
                 var flatModelType = fact.GetType().GetInterface(typeof(IFact<>).Name).GetGenericArguments()[0];
                 var nestedAggregate = _aggregateInstanceProvider.GetAggregate(flatModelType, fact.EntityId);
                 await nestedAggregate.ApplyFact(fact, toPersistedState);
-                await nestedAggregate.AttachToParent();
+                await nestedAggregate.AttachToParent(toPersistedState);
             }
         }
     }

@@ -10,7 +10,7 @@ namespace cruqs.test
 {
     public class Performance
     {
-        class TestFlatModel
+        class TestDataClass
         {
             public string StringData { get; set; }
             public bool BooleanData { get; set; }
@@ -25,7 +25,7 @@ namespace cruqs.test
         {
             //while(!Debugger.IsAttached) Thread.Sleep(500);
             Console.WriteLine("Update");
-            var t = new TestFlatModel()
+            var t = new TestDataClass()
             {
                 StringData = "RandomString"
             };
@@ -50,7 +50,7 @@ namespace cruqs.test
             }, "Direct");
             Time(() =>
             {
-                typeof(TestFlatModel).Update(t, u);
+                typeof(TestDataClass).Update(t, u);
             }, "Update");
             Time(() =>
             {
@@ -59,7 +59,7 @@ namespace cruqs.test
                 {
                     var property = properties[update.Key];
                     var val = TypeDescriptor.GetConverter(property.PropertyType).ConvertFromString(update.Value);
-                    property.PropertySetter<TestFlatModel>()(t, val);
+                    property.PropertySetter<TestDataClass>()(t, val);
                 }
             }, "OldSchool");
         }
@@ -69,7 +69,7 @@ namespace cruqs.test
         {
             // while(!Debugger.IsAttached) Thread.Sleep(500);
             Console.WriteLine("Get");
-            var t = new TestFlatModel()
+            var t = new TestDataClass()
             {
                 StringData = "RandomString"
             };
@@ -96,7 +96,7 @@ namespace cruqs.test
             var stringDataCached = t.GetType().GetCachedProperties();
             Time(() =>
             {
-                var stringDataGetter = stringDataCached["StringData"].PropertyGetter<TestFlatModel>();
+                var stringDataGetter = stringDataCached["StringData"].PropertyGetter<TestDataClass>();
                 var stringDataVal = stringDataGetter(t);
             }, "Delegate");
         }
@@ -106,7 +106,7 @@ namespace cruqs.test
         {
             // while(!Debugger.IsAttached) Thread.Sleep(500);
             Console.WriteLine("Set");
-            var t = new TestFlatModel()
+            var t = new TestDataClass()
             {
                 StringData = "RandomString"
             };
@@ -133,7 +133,7 @@ namespace cruqs.test
             var properties = t.GetType().GetCachedProperties();
             Time(() =>
             {
-                var stringDataSetter = properties["StringData"].PropertySetter<TestFlatModel>();
+                var stringDataSetter = properties["StringData"].PropertySetter<TestDataClass>();
                 stringDataSetter(t, "1");
             },"Expression");
         }

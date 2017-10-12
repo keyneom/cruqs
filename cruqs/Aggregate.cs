@@ -13,8 +13,9 @@ namespace cruqs
     {
         Task<ICommandResult> Validate(ICommandResult commandResult);
 
-        Task AttachToParent();
-        Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel;
+        Task AttachToParent(bool toPersistedState);
+        void ResetNestedAggregates();
+        Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate, bool toPersistedState) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel;
 
         Task<IEnumerable<IFact>> GetFacts(ICommand command);
         Task ApplyFact(IFact fact, bool toPersistedState);
@@ -33,15 +34,18 @@ namespace cruqs
         public TFlatModel PersistedState { get; set; }
 
         public HashSet<Type> HasOne = new HashSet<Type>();
-        private Dictionary<Type, IAggregate> HasOneNestedAggregates = new Dictionary<Type, IAggregate>();
+        public Dictionary<Type, IAggregate> HasOneNestedAggregates = new Dictionary<Type, IAggregate>();
+        public Dictionary<Type, IAggregate> HasOnePersistedNestedAggregates = new Dictionary<Type, IAggregate>();
         public HashSet<Type> HasMany = new HashSet<Type>();
-        private Dictionary<Type, Dictionary<Guid, IAggregate>> HasManyNestedAggregates = new Dictionary<Type, Dictionary<Guid, IAggregate>>();
+        public Dictionary<Type, Dictionary<Guid, IAggregate>> HasManyNestedAggregates = new Dictionary<Type, Dictionary<Guid, IAggregate>>();
+        public Dictionary<Type, Dictionary<Guid, IAggregate>> HasManyPersistedNestedAggregates = new Dictionary<Type, Dictionary<Guid, IAggregate>>();
 
-        public virtual async Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel
+        public virtual async Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate, bool toPersistedState) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel
         {
             if(HasOne.Contains(typeof(TNestedFlatModel)))
             {
                 HasOneNestedAggregates[typeof(TNestedFlatModel)] = nestedAggregate;
+                if (toPersistedState) HasOnePersistedNestedAggregates[typeof(TNestedFlatModel)] = nestedAggregate;
             }
             else if (HasMany.Contains(typeof(TNestedFlatModel)))
             {
@@ -50,11 +54,36 @@ namespace cruqs
                     HasManyNestedAggregates[typeof(TNestedFlatModel)] = existingNestedAggregates = new Dictionary<Guid, IAggregate>();
                 }
                 existingNestedAggregates[nestedAggregate.InMemoryState.Id] = nestedAggregate;
+                
+                if (toPersistedState)
+                {
+                    if (!HasManyPersistedNestedAggregates.TryGetValue(typeof(TNestedFlatModel), out var existingPersistedNestedAggregates)) HasManyPersistedNestedAggregates[typeof(TNestedFlatModel)] = existingPersistedNestedAggregates = new Dictionary<Guid, IAggregate>();
+                    existingPersistedNestedAggregates[nestedAggregate.InMemoryState.Id] = nestedAggregate;
+                }
             }
             else
             {
                 throw new NotImplementedException($"The NestedAggregate for the FlatModel: {typeof(TNestedFlatModel)} is neither in the HasOne nor in the HasMany sets. You probably want to add it to one of the two in order to get things working. If neither of those fit the situation well then you'll want to override and probably call this base method after and special casing.");
             }
+        }
+
+        public virtual void ResetNestedAggregates()
+        {
+            foreach(var nestedAggregate in HasOneNestedAggregates.Values)
+            {
+                nestedAggregate.ResetNestedAggregates();
+            }
+            HasOneNestedAggregates.Clear();
+
+            foreach(var nestedAggregateDictionary in HasManyNestedAggregates.Values)
+            {
+                foreach(var nestedAggregate in nestedAggregateDictionary.Values)
+                {
+                    nestedAggregate.ResetNestedAggregates();
+                }
+                nestedAggregateDictionary.Clear();
+            }
+            HasManyNestedAggregates.Clear();
         }
 
         public virtual async Task ApplyFacts(IEnumerable<IFact> facts, bool toPersistedState)
@@ -86,7 +115,7 @@ namespace cruqs
             }
         }
 
-        public abstract Task AttachToParent();
+        public abstract Task AttachToParent(bool toPersistedState);
 
         public virtual async Task<IEnumerable<IFact>> GetFacts(ICommand command)
         {
