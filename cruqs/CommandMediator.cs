@@ -7,7 +7,6 @@ namespace cruqs
 {
     public interface ICommandMediator
     {
-        Task<ICommandResult> Execute(ICommand command);
         Task<Dictionary<Guid,ICommandResult>> Execute(IEnumerable<ICommand> commands, bool continueOnFailure = false);
     }
 
@@ -22,57 +21,91 @@ namespace cruqs
             _factRepository = factRepository;
         }
 
-        public async Task<ICommandResult> Execute(ICommand command)
+        public async Task<Dictionary<Guid, ICommandResult>> Execute(IEnumerable<ICommand> commands, bool continueOnFailure = false)
         {
-            var aggregateRoot = await _aggregateInstanceProvider.GetAggregateRoot(aggregateRootId: command.AggregateRootId, flatModelType: new Lazy<Type>(() =>
-            {
-                return command.GetType().GetInterfaces().FirstOrDefault(t => t.GetGenericTypeDefinition() == typeof(ICommand<>))?.GetGenericArguments()[0];
-            }));
-
-            ICommandResult commandResult = null;
+            var aggregateRootIds = commands.Select(c => c.AggregateRootId).ToList();
+            await _aggregateInstanceProvider.LockAggregateRoots(aggregateRootIds);
+            await _aggregateInstanceProvider.LoadAggregateRootFacts(aggregateRootIds);
+            ICommand currentCommand = null;
+            var commandResults = new Dictionary<Guid, ICommandResult>();
+            var errorEncountered = false;
             try
             {
-                commandResult = await aggregateRoot.Handle(command);
+                foreach(var command in commands)
+                {
+                    currentCommand = command;
+                    var aggregateRoot = await _aggregateInstanceProvider.GetAggregateRoot(aggregateRootId: command.AggregateRootId, flatModelType: new Lazy<Type>(() =>
+                    {
+                        return command.GetType().GetInterfaces().FirstOrDefault(t => t.GetGenericTypeDefinition() == typeof(ICommand<>))?.GetGenericArguments()[0];
+                    }));
+
+                    var commandResult = await aggregateRoot.Handle(command);
+                    commandResults[command.CommandId] = commandResult;
+
+                    // If this command is not being persisted we roll back the InMemoryState immediately
+                    if (!command.ShouldPersist)
+                    {
+                        await aggregateRoot.UndoFacts(commandResult.FactsGenerated);
+                        // We don't care if commands that are not persisting fail, we'll keep processing until we encounter a legit failure
+                        continue;
+                    }
+
+                    // If we have encountered an error and the continueOnFailure flag is not set then break and stop processing commands
+                    if (commandResult.Status == ResultStatus.Failure && !continueOnFailure)
+                    {
+                        errorEncountered = true;
+                        break;
+                    }
+                }
+            }
+            catch(Exception ex)
+            {
+                errorEncountered = true;
+                commandResults[currentCommand.CommandId] = new CommandResult(currentCommand.CommandId, errors: new List<string> { ex.Message });
             }
             finally
             {
-                if (commandResult != null && commandResult.Status != ResultStatus.Failure && command.ShouldPersist)
+                if (!errorEncountered)
                 {
-                    aggregateRoot.UnprocessedFacts.AddRange(commandResult.FactsGenerated);
+                    var factsToPersist = _aggregateInstanceProvider.GetInstantiatedAggregateRoots().SelectMany(ar =>
+                    {
+                        return ar.UnprocessedFacts;
+                    });
                     try
                     {
-                        await _factRepository.Persist(commandResult.FactsGenerated);
+                        // Should we just have the repository publish the facts as well?
+                        await _factRepository.Persist(factsToPersist);
                     }
                     catch(Exception ex)
                     {
-                        await aggregateRoot.UndoFacts(commandResult.FactsGenerated);
-                        throw;
+                        foreach(var ar in _aggregateInstanceProvider.GetInstantiatedAggregateRoots())
+                        {
+                            await ar.UndoFacts(ar.UnprocessedFacts);
+                        }
+                        foreach(var commandResult in commandResults)
+                        {
+                            commandResult.Value.AddError("Failed persisting to DB");
+                        }
                     }
-                    
-                    aggregateRoot.PersistedFacts.AddRange(aggregateRoot.UnprocessedFacts);
-                    aggregateRoot.UnprocessedFacts.Clear();
 
-                    await aggregateRoot.ApplyFacts(aggregateRoot.PersistedFacts, toPersistedState: true);
+                    // Since this is just going to die with the end of the request should we not even worry about updating the persisted state?
+                    foreach(var ar in _aggregateInstanceProvider.GetInstantiatedAggregateRoots())
+                    {
+                        ar.PersistedFacts.AddRange(ar.UnprocessedFacts);
+                        ar.UnprocessedFacts.Clear();
+
+                        await ar.ApplyFacts(ar.PersistedFacts, toPersistedState: true);
+                    }
                 }
-                else if (commandResult != null && commandResult.FactsGenerated != null && commandResult.FactsGenerated.Any())
+                else
                 {
-                    await aggregateRoot.UndoFacts(commandResult.FactsGenerated);
+                    foreach(var ar in _aggregateInstanceProvider.GetInstantiatedAggregateRoots())
+                    {
+                        await ar.UndoFacts(ar.UnprocessedFacts);
+                    }
                 }
             }
-            return commandResult;
-        }
-
-        public Task<Dictionary<Guid, ICommandResult>> Execute(IEnumerable<ICommand> commands, bool continueOnFailure = false)
-        {
-            // Bulk load AggregateRoot Persisted Facts
-            // GetAggregateRoot
-            // Handle Each Command
-            // If Command is Successful, continue to next command otherwise only continue if continueOnFailure is true
-            // Once all commands have been handled, write generated facts to the PersistedFactsRepository
-            // Update PersistedState on AggregateRoots
-            // Publish Facts
-            // Return CommandResults
-            throw new NotImplementedException();
+            return commandResults;
         }
     }
 }

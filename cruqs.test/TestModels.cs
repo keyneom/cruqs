@@ -14,7 +14,7 @@ namespace cruqs.test
         public string Data { get; set; }
     }
 
-    public class TRootAggregate : AggregateRoot<TFlatModel>
+    public class TRootAggregate : AggregateRoot<TFlatModel>, IAggregateRoot<TNestedFlatModel>
     {
         public TRootAggregate(IAggregateInstanceProvider aggregateInstanceProvider) : base(aggregateInstanceProvider)
         {
@@ -45,16 +45,6 @@ namespace cruqs.test
         public TNestedAggregate(IAggregateInstanceProvider aggregateInstanceProvider)
         {
             _aggregateInstanceProvider = aggregateInstanceProvider;
-        }
-
-        public override async Task<ICommandResult> Validate(ICommandResult commandResult)
-        {
-            await base.Validate(commandResult);
-            if (InMemoryState.ParentId == InMemoryState.Id)
-            {
-                commandResult.AddError("Id of TNestedFlatModel is the same as ParentId");
-            }
-            return commandResult;
         }
 
         public override async Task AttachToParent(bool toPersistedState)

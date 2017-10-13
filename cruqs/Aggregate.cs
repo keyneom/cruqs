@@ -140,11 +140,10 @@ namespace cruqs
         }
 
         public virtual async Task<ICommandResult> Validate(ICommandResult commandResult)
-        {
-            if (InMemoryState == null)
-            {
-                commandResult.AddError("Aggregate is null.");
-            }
+        { 
+            var entityId = InMemoryState?.Id;
+            if (entityId == null) commandResult.AddError("Aggregate is null.");
+            if (entityId == Guid.Empty) commandResult.AddError("EntityId is Empty, for safety adding an error.");
 
             // Each Aggregate ensures that all of it's children are validated as well
             foreach(var nestedAggregate in HasOneNestedAggregates.Values)

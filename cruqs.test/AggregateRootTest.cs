@@ -8,14 +8,17 @@ using System.ComponentModel;
 using System.Threading.Tasks;
 using Moq;
 using FluentAssertions;
+using System.Linq;
 
 namespace cruqs.test
 {
     public class AggregateRootTest
     {
         public Mock<IAggregateInstanceProvider> _mockInstanceProvider { get; set; }
+        public Mock<IFactRepository> _mockFactRepository { get; set; }
         public TRootAggregate _rootAggregate { get; set; }
         public TNestedAggregate _nestedAggregate { get; set; }
+        public CommandMediator _commandMediator { get; set; }
 
         Guid _flatModelId;
         Create<TFlatModel> _createCommand;
@@ -27,19 +30,27 @@ namespace cruqs.test
         {
             // Setup if any
             _mockInstanceProvider = new Mock<IAggregateInstanceProvider>();
+            _mockFactRepository = new Mock<IFactRepository>();
 
             _rootAggregate = new TRootAggregate(_mockInstanceProvider.Object);
             _nestedAggregate = new TNestedAggregate(_mockInstanceProvider.Object);
+            _commandMediator = new CommandMediator(_mockInstanceProvider.Object, _mockFactRepository.Object);
 
             _mockInstanceProvider
                 .Setup(i => i.GetAggregate<TFlatModel>(It.IsAny<Guid>()))
                 .Returns(_rootAggregate);
+            _mockInstanceProvider
+                .Setup(i => i.GetAggregateRoot(It.IsAny<Lazy<Type>>(), It.IsAny<Guid>()))
+                .ReturnsAsync(_rootAggregate);
             _mockInstanceProvider
                 .Setup(i => i.GetAggregate(It.Is<Lazy<Type>>((l) => l.Value == typeof(TNestedFlatModel)), It.IsAny<Guid>()))
                 .Returns(_nestedAggregate);
             _mockInstanceProvider
                 .Setup(i => i.GetAggregate<TNestedFlatModel>(It.IsAny<Guid>()))
                 .Returns(_nestedAggregate);
+            _mockInstanceProvider
+                .Setup(i => i.GetInstantiatedAggregateRoots())
+                .Returns(new []{ _rootAggregate });
 
             _flatModelId = Guid.NewGuid();
             _createCommand = new Create<TFlatModel>()
@@ -102,9 +113,9 @@ namespace cruqs.test
         [Fact]
         public async Task CreateCommandSetsInMemoryState()
         {
-            //while(!Debugger.IsAttached) Thread.Sleep(500);
-            var commandResult = await _rootAggregate.Handle(_createCommand);
-            Assert.True(commandResult.Status == ResultStatus.Success);
+            // while(!Debugger.IsAttached) Thread.Sleep(500);
+            var commandResults = await _commandMediator.Execute(new []{_createCommand});
+            Assert.True(commandResults.First().Value.Status == ResultStatus.Success);
             _rootAggregate.InMemoryState.ShouldBeEquivalentTo(_createCommand.Entity); 
         }
 
@@ -112,37 +123,47 @@ namespace cruqs.test
         public async Task CommandResultSucceedsOnUpdate()
         {
             //while(!Debugger.IsAttached) Thread.Sleep(500);
-            var createResult = await _rootAggregate.Handle(_createCommand);
-            Assert.True(createResult.Status == ResultStatus.Success);
-            var updateResult = await _rootAggregate.Handle(_updateCommand);
-            Assert.True(updateResult.Status == ResultStatus.Success);
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+                _updateCommand,
+            });
+            Assert.True(commandResults.All(cr => cr.Value.Status == ResultStatus.Success));
         }
 
         [Fact]
         public async Task UpdateCommandUpdatesInMemoryState()
         {
             //while(!Debugger.IsAttached) Thread.Sleep(500);
-            var createResult = await _rootAggregate.Handle(_createCommand);
-            var updateResult = await _rootAggregate.Handle(_updateCommand);
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+                _updateCommand,
+            });
             Assert.Equal(_rootAggregate.InMemoryState.Data, _updateCommand.Updates[nameof(TFlatModel.Data)]);
         }
 
         [Fact]
         public async Task CommandResultSucceedsOnDelete()
         {
-            while(!Debugger.IsAttached) Thread.Sleep(500);
-            var createResult = await _rootAggregate.Handle(_createCommand);
-            Assert.True(createResult.Status == ResultStatus.Success);
-            var deleteResult = await _rootAggregate.Handle(_deleteCommand);
-            Assert.True(deleteResult.Status == ResultStatus.Success);
+            // while(!Debugger.IsAttached) Thread.Sleep(500);
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+                _deleteCommand,
+            });
+            Assert.True(commandResults.All(cr => cr.Value.Status == ResultStatus.Success));
         }
 
         [Fact]
         public async Task DeleteCommandMarksInMemoryStateAsDeleted()
         {
             //while(!Debugger.IsAttached) Thread.Sleep(500);
-            var createResult = await _rootAggregate.Handle(_createCommand);
-            var deleteResult = await _rootAggregate.Handle(_deleteCommand);
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+                _deleteCommand,
+            });
             Assert.True(_rootAggregate.InMemoryState.Deleted);
         }
 
@@ -151,16 +172,22 @@ namespace cruqs.test
         {
             // while(!Debugger.IsAttached) Thread.Sleep(500);
             _createCommand.Entity.Data = "Invalid";
-            var commandResult = await _rootAggregate.Handle(_createCommand);
-            Assert.True(commandResult.Status == ResultStatus.Failure);
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+            });
+            Assert.True(commandResults.All(cr => cr.Value.Status == ResultStatus.Failure));
         }
 
         [Fact]
         public async Task NestedAggregateIsAddedToParentWhenCreated()
         {
             // while(!Debugger.IsAttached) Thread.Sleep(500);
-            await _rootAggregate.Handle(_createCommand);
-            await _rootAggregate.Handle(_createNestedCommand); 
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+                _createNestedCommand,
+            });
             Assert.True(_rootAggregate.HasOneNestedAggregates.ContainsValue(_nestedAggregate));
         }
 
@@ -168,21 +195,41 @@ namespace cruqs.test
         public async Task TNestedFlatModelCannotHaveTheSameIdAsItsParent()
         {
             // while(!Debugger.IsAttached) Thread.Sleep(500);
-            await _rootAggregate.Handle(_createCommand);
             _createNestedCommand.EntityId = _flatModelId;
             _createNestedCommand.Entity.Id = _flatModelId;
-            var commandResult = await _rootAggregate.Handle(_createNestedCommand);
-            Assert.True(commandResult.Status == ResultStatus.Failure);
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+                _createNestedCommand,
+            });
+            Assert.True(commandResults[_createNestedCommand.CommandId].Status == ResultStatus.Failure);
+        }
+
+        [Fact]
+        public async Task FlatModelCannotHaveEmptyGuidForId()
+        {
+            // while(!Debugger.IsAttached) Thread.Sleep(500);
+            _createNestedCommand.EntityId = Guid.Empty;
+            _createNestedCommand.Entity.Id = Guid.Empty;
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+                _createNestedCommand,
+            });
+            Assert.True(commandResults[_createNestedCommand.CommandId].Status == ResultStatus.Failure);
         }
 
         [Fact]
         public async Task NestedAggregateIsRemovedFromParentWhenNestedCreateFails()
         {
             // while(!Debugger.IsAttached) Thread.Sleep(500);
-            await _rootAggregate.Handle(_createCommand);
-            _createNestedCommand.EntityId = _flatModelId;
-            _createNestedCommand.Entity.Id = _flatModelId;
-            await _rootAggregate.Handle(_createNestedCommand); 
+            _createNestedCommand.EntityId = Guid.Empty;
+            _createNestedCommand.Entity.Id = Guid.Empty;
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+                _createNestedCommand,
+            }); 
             Assert.False(_rootAggregate.HasOneNestedAggregates.ContainsValue(_nestedAggregate));
         }
     }

@@ -11,6 +11,7 @@ namespace cruqs
         IAggregate<TFlatModel> GetAggregate<TFlatModel>(Guid entityId) where TFlatModel : IFlatModel;
         Task<IAggregateRoot> GetAggregateRoot(Lazy<Type> flatModelType, Guid aggregateRootId);
         Task<IAggregateRoot<TFlatModel>> GetAggregateRoot<TFlatModel>(Guid aggregateRootId) where TFlatModel : IFlatModel;
+        IEnumerable<IAggregateRoot> GetInstantiatedAggregateRoots();
 
         Task LockAggregateRoots(IEnumerable<Guid> aggregateRootIds);
         Task LoadAggregateRootFacts(IEnumerable<Guid> aggregateRootIds);
@@ -158,6 +159,11 @@ namespace cruqs
         private double GetMillisecondsToDelay(int attempt)
         {
             return Math.Pow(attempt, 2) * 300;
+        }
+
+        public IEnumerable<IAggregateRoot> GetInstantiatedAggregateRoots()
+        {
+            return AggregateRoots.Values;
         }
     }
 }

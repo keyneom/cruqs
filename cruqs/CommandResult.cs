@@ -39,7 +39,7 @@ namespace cruqs
             CommandId = commandId;
             Warnings = warnings?.ToList() ?? new List<string>();
             Errors = errors?.ToList() ?? new List<string>();
-            Status = ResultStatus.Success;
+            Status = Errors.Any() ? ResultStatus.Failure : Warnings.Any() ? ResultStatus.Warning : ResultStatus.Success;
         }
 
         public void AddWarning(string warning)

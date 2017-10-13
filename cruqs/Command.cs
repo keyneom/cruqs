@@ -22,7 +22,7 @@ namespace cruqs
         public Guid CommandId { get; set; }
         public Guid AggregateRootId { get; set; }
         public Guid EntityId { get; set; }
-        public bool ShouldPersist { get; set; }
+        public bool ShouldPersist { get; set; } = true;
     }
 
     public class Create<TFlatModel> : Command<TFlatModel> where TFlatModel : IFlatModel
