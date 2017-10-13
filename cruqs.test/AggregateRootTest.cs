@@ -35,7 +35,7 @@ namespace cruqs.test
                 .Setup(i => i.GetAggregate<TFlatModel>(It.IsAny<Guid>()))
                 .Returns(_rootAggregate);
             _mockInstanceProvider
-                .Setup(i => i.GetAggregate(typeof(TNestedFlatModel), It.IsAny<Guid>()))
+                .Setup(i => i.GetAggregate(It.Is<Lazy<Type>>((l) => l.Value == typeof(TNestedFlatModel)), It.IsAny<Guid>()))
                 .Returns(_nestedAggregate);
             _mockInstanceProvider
                 .Setup(i => i.GetAggregate<TNestedFlatModel>(It.IsAny<Guid>()))
@@ -130,7 +130,7 @@ namespace cruqs.test
         [Fact]
         public async Task CommandResultSucceedsOnDelete()
         {
-            //while(!Debugger.IsAttached) Thread.Sleep(500);
+            while(!Debugger.IsAttached) Thread.Sleep(500);
             var createResult = await _rootAggregate.Handle(_createCommand);
             Assert.True(createResult.Status == ResultStatus.Success);
             var deleteResult = await _rootAggregate.Handle(_deleteCommand);

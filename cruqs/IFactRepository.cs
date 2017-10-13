@@ -7,6 +7,7 @@ namespace cruqs
 {
     public interface IFactRepository
     {
+        Task Persist(IEnumerable<IFact> facts);
         Task<IPersistedFact> GetFactById(Guid factId);
         Task<IQueryable<IPersistedFact>> GetAllAsync();
         Task<IQueryable<IPersistedFact>> GetAllSinceTimeStampAsync(DateTimeOffset dateTimeOffset);

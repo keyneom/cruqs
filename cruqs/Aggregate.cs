@@ -108,7 +108,7 @@ namespace cruqs
                     break;
                 case Deleted<TFlatModel> deleted:
                     InMemoryState.Deleted = true;
-                    PersistedState.Deleted = toPersistedState ? true : PersistedState.Deleted;
+                    if (PersistedState != null) PersistedState.Deleted = toPersistedState ? true : PersistedState.Deleted;
                     break;
                 default:
                     throw new NotImplementedException($"Unknown fact type: {fact.GetType()}. You will need to override to add support!");

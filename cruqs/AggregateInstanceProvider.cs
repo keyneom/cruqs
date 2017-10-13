@@ -7,9 +7,9 @@ namespace cruqs
 {
     public interface IAggregateInstanceProvider
     {
-        Task<ICommandResult> Send(ICommand command);
-        IAggregate GetAggregate(Type tFlatModel, Guid entityId);
+        IAggregate GetAggregate(Lazy<Type> flatModelType, Guid entityId);
         IAggregate<TFlatModel> GetAggregate<TFlatModel>(Guid entityId) where TFlatModel : IFlatModel;
+        Task<IAggregateRoot> GetAggregateRoot(Lazy<Type> flatModelType, Guid aggregateRootId);
         Task<IAggregateRoot<TFlatModel>> GetAggregateRoot<TFlatModel>(Guid aggregateRootId) where TFlatModel : IFlatModel;
 
         Task LockAggregateRoots(IEnumerable<Guid> aggregateRootIds);
@@ -40,20 +40,18 @@ namespace cruqs
             NestedAggregates = new Dictionary<Guid, IAggregate>();
         }
 
-        public async Task<ICommandResult> Send(ICommand command)
+        public async Task<IAggregateRoot> GetAggregateRoot(Lazy<Type> flatModelType, Guid aggregateRootId)
         {
-            var neededFlatModel = command.GetType().GetInterfaces().FirstOrDefault(t => t.GetGenericTypeDefinition() == typeof(ICommand<>))?.GetGenericArguments()[0];
-            var neededType = typeof(IAggregateRoot<>).MakeGenericType(neededFlatModel);
-
-            var alreadyLoaded = AggregateRoots.TryGetValue(command.AggregateRootId, out var aggregateRoot);
+            var alreadyLoaded = AggregateRoots.TryGetValue(aggregateRootId, out var aggregateRoot);
             if (!alreadyLoaded)
             {
-                aggregateRoot = await InstantiateAggregateRoot(command.AggregateRootId, neededType);
+                var neededType = typeof(IAggregateRoot<>).MakeGenericType(flatModelType.Value);
+                aggregateRoot = await InstantiateAggregateRoot(aggregateRootId, neededType);
             }
-            return await aggregateRoot.Handle(command);
+            return aggregateRoot;
         }
 
-        public IAggregate GetAggregate(Type tFlatModel, Guid entityId)
+        public IAggregate GetAggregate(Lazy<Type> flatModelType, Guid entityId)
         {
             IAggregate typedAggregate = null;
 
@@ -75,7 +73,7 @@ namespace cruqs
                 {
                     // If we don't have the aggregate in either of our caches, it is because an aggregate root is in the process of building itself out
                     // we'll new up an instance of the requested Nested Aggregate type for the AggregateRoot to work with
-                    aggregate = _container.GetInstance(typeof(IAggregate<>).MakeGenericType(tFlatModel)) as IAggregate;
+                    aggregate = _container.GetInstance(typeof(IAggregate<>).MakeGenericType(flatModelType.Value)) as IAggregate;
                     NestedAggregates[entityId] = aggregate;
                 }
             }
@@ -84,7 +82,7 @@ namespace cruqs
 
         public IAggregate<TFlatModel> GetAggregate<TFlatModel>(Guid entityId) where TFlatModel : IFlatModel
         {
-            return GetAggregate(typeof(TFlatModel), entityId) as IAggregate<TFlatModel>;
+            return GetAggregate(new Lazy<Type>(() => typeof(TFlatModel)), entityId) as IAggregate<TFlatModel>;
         }
 
         public async Task<IAggregateRoot<TFlatModel>> GetAggregateRoot<TFlatModel>(Guid aggregateRootId) where TFlatModel : IFlatModel

@@ -55,29 +55,10 @@ namespace cruqs
 
         public async Task<ICommandResult> ProcessFacts(ICommand command, IEnumerable<IFact> facts)
         {
-            UnprocessedFacts.AddRange(facts);
-            ICommandResult result = null;
-
-            try
-            {
-                await ApplyFacts(facts, toPersistedState: false);
-                result = await Validate(new CommandResult(command.CommandId) {FactsGenerated = facts});
-            }
-            finally
-            {
-                // TODO: move this up to the AggregateInstanceProvider/Mediator
-                if (result.Status == ResultStatus.Success)
-                {
-                    PersistedFacts.AddRange(UnprocessedFacts);
-                    UnprocessedFacts.Clear();
-
-                    await ApplyFacts(PersistedFacts, toPersistedState: true);
-                }
-                else if (facts != null && facts.Any())
-                {
-                    await UndoFacts(facts);
-                }
-            }
+            ICommandResult result = new CommandResult(command.CommandId) {FactsGenerated = facts};
+            
+            await ApplyFacts(facts, toPersistedState: false);
+            result = await Validate(result);
 
             return result;
         }
@@ -91,8 +72,10 @@ namespace cruqs
             }
             else
             {
-                var flatModelType = command.GetType().GetInterface(typeof(ICommand<>).Name).GetGenericArguments()[0];
-                var nestedAggregate = _aggregateInstanceProvider.GetAggregate(flatModelType, command.EntityId);
+                var nestedAggregate = _aggregateInstanceProvider.GetAggregate(entityId: command.EntityId, flatModelType: new Lazy<Type>(() =>
+                {
+                    return command.GetType().GetInterface(typeof(ICommand<>).Name).GetGenericArguments()[0];
+                }));
                 return await nestedAggregate.GetFacts(command);
             }
         }
@@ -107,8 +90,10 @@ namespace cruqs
             else
             {
                 // In the case that this is a fact for one of our nested aggregates, pass it on
-                var flatModelType = fact.GetType().GetInterface(typeof(IFact<>).Name).GetGenericArguments()[0];
-                var nestedAggregate = _aggregateInstanceProvider.GetAggregate(flatModelType, fact.EntityId);
+                var nestedAggregate = _aggregateInstanceProvider.GetAggregate(entityId: fact.EntityId, flatModelType: new Lazy<Type>(() =>
+                {
+                    return fact.GetType().GetInterface(typeof(IFact<>).Name).GetGenericArguments()[0];
+                }));
                 await nestedAggregate.ApplyFact(fact, toPersistedState);
                 await nestedAggregate.AttachToParent(toPersistedState);
             }
