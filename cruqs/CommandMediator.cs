@@ -23,7 +23,7 @@ namespace cruqs
 
         public async Task<Dictionary<Guid, ICommandResult>> Execute(IEnumerable<ICommand> commands, bool continueOnFailure = false)
         {
-            var aggregateRootIds = commands.Select(c => c.AggregateRootId).ToList();
+            var aggregateRootIds = commands.Select(c => c.AggregateRootId).Distinct().ToList();
             await _aggregateInstanceProvider.LockAggregateRoots(aggregateRootIds);
             await _aggregateInstanceProvider.LoadAggregateRootFacts(aggregateRootIds);
             ICommand currentCommand = null;

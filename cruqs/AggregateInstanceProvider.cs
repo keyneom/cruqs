@@ -74,8 +74,8 @@ namespace cruqs
                 {
                     // If we don't have the aggregate in either of our caches, it is because an aggregate root is in the process of building itself out
                     // we'll new up an instance of the requested Nested Aggregate type for the AggregateRoot to work with
-                    aggregate = _container.GetInstance(typeof(IAggregate<>).MakeGenericType(flatModelType.Value)) as IAggregate;
-                    NestedAggregates[entityId] = aggregate;
+                    typedAggregate = _container.GetInstance(typeof(IAggregate<>).MakeGenericType(flatModelType.Value)) as IAggregate;
+                    NestedAggregates[entityId] = typedAggregate;
                 }
             }
             return typedAggregate;

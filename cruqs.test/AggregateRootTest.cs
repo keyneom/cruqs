@@ -9,13 +9,16 @@ using System.Threading.Tasks;
 using Moq;
 using FluentAssertions;
 using System.Linq;
+using System.Collections.ObjectModel;
 
 namespace cruqs.test
 {
     public class AggregateRootTest
     {
-        public Mock<IAggregateInstanceProvider> _mockInstanceProvider { get; set; }
+        public Mock<IDependencyContainer> _mockContainer { get; set; }
         public Mock<IFactRepository> _mockFactRepository { get; set; }
+        public Mock<IWriteLocker> _mockWriteLocker { get; set; }
+        public AggregateInstanceProvider _aggregateInstanceProvider { get; set; }
         public TRootAggregate _rootAggregate { get; set; }
         public TNestedAggregate _nestedAggregate { get; set; }
         public CommandMediator _commandMediator { get; set; }
@@ -29,28 +32,54 @@ namespace cruqs.test
         public AggregateRootTest()
         {
             // Setup if any
-            _mockInstanceProvider = new Mock<IAggregateInstanceProvider>();
+            _mockContainer = new Mock<IDependencyContainer>();
             _mockFactRepository = new Mock<IFactRepository>();
+            _mockWriteLocker = new Mock<IWriteLocker>();
 
-            _rootAggregate = new TRootAggregate(_mockInstanceProvider.Object);
-            _nestedAggregate = new TNestedAggregate(_mockInstanceProvider.Object);
-            _commandMediator = new CommandMediator(_mockInstanceProvider.Object, _mockFactRepository.Object);
+            _aggregateInstanceProvider = new AggregateInstanceProvider(_mockContainer.Object, _mockFactRepository.Object, _mockWriteLocker.Object);
+            _rootAggregate = new TRootAggregate(_aggregateInstanceProvider);
+            _nestedAggregate = new TNestedAggregate(_aggregateInstanceProvider);
+            _commandMediator = new CommandMediator(_aggregateInstanceProvider, _mockFactRepository.Object);
 
-            _mockInstanceProvider
-                .Setup(i => i.GetAggregate<TFlatModel>(It.IsAny<Guid>()))
+            #region ContainerSetup
+            _mockContainer
+                .Setup(c => c.GetInstance<IAggregate<TFlatModel>>())
                 .Returns(_rootAggregate);
-            _mockInstanceProvider
-                .Setup(i => i.GetAggregateRoot(It.IsAny<Lazy<Type>>(), It.IsAny<Guid>()))
-                .ReturnsAsync(_rootAggregate);
-            _mockInstanceProvider
-                .Setup(i => i.GetAggregate(It.Is<Lazy<Type>>((l) => l.Value == typeof(TNestedFlatModel)), It.IsAny<Guid>()))
+            _mockContainer
+                .Setup(c => c.GetInstance(typeof(IAggregate<TFlatModel>)))
+                .Returns(_rootAggregate);
+            _mockContainer
+                .Setup(c => c.GetInstance<IAggregateRoot<TFlatModel>>())
+                .Returns(_rootAggregate);
+            _mockContainer
+                .Setup(c => c.GetInstance(typeof(IAggregateRoot<TFlatModel>)))
+                .Returns(_rootAggregate);
+            _mockContainer
+                .Setup(c => c.GetInstance<IAggregate<TNestedFlatModel>>())
                 .Returns(_nestedAggregate);
-            _mockInstanceProvider
-                .Setup(i => i.GetAggregate<TNestedFlatModel>(It.IsAny<Guid>()))
+            _mockContainer
+                .Setup(c => c.GetInstance(typeof(IAggregate<TNestedFlatModel>)))
                 .Returns(_nestedAggregate);
-            _mockInstanceProvider
-                .Setup(i => i.GetInstantiatedAggregateRoots())
-                .Returns(new []{ _rootAggregate });
+            #endregion
+            
+            #region FactRepositorySetup
+            _mockFactRepository
+                .Setup(fr => fr.GetFactsByAggregateRootIds(It.IsAny<IEnumerable<Guid>>()))
+                .Returns<IEnumerable<Guid>>((aggregateRootIds) =>
+                {
+                    var persistedFactsDict = aggregateRootIds.ToDictionary(id => id, id => new ReadOnlyCollection<IPersistedFact>(new IPersistedFact[]{}) as IReadOnlyCollection<IPersistedFact>);
+                    return Task.FromResult(persistedFactsDict as IDictionary<Guid, IReadOnlyCollection<IPersistedFact>>);
+                });
+            #endregion
+
+            #region WriteLockerSetup
+            _mockWriteLocker
+                .Setup(fr => fr.Lock(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>()))
+                .ReturnsAsync(true);
+            _mockWriteLocker
+                .Setup(fr => fr.Release(It.IsAny<string>()))
+                .ReturnsAsync(true);
+            #endregion
 
             _flatModelId = Guid.NewGuid();
             _createCommand = new Create<TFlatModel>()
@@ -117,6 +146,44 @@ namespace cruqs.test
             var commandResults = await _commandMediator.Execute(new []{_createCommand});
             Assert.True(commandResults.First().Value.Status == ResultStatus.Success);
             _rootAggregate.InMemoryState.ShouldBeEquivalentTo(_createCommand.Entity); 
+        }
+
+        [Fact]
+        public async Task ShouldUndoInMemoryStateIfShouldPersistIsFalse()
+        {
+            // while(!Debugger.IsAttached) Thread.Sleep(500);
+            _createCommand.ShouldPersist = false;
+            var commandResults = await _commandMediator.Execute(new []{_createCommand});
+            Assert.True(commandResults.First().Value.Status == ResultStatus.Success);
+            Assert.Null(_rootAggregate.InMemoryState); 
+        }
+
+        [Fact]
+        public async Task ShouldStillProvideFactsGeneratedIfShouldPersistIsFalse()
+        {
+            //while(!Debugger.IsAttached) Thread.Sleep(500);
+            _createCommand.ShouldPersist = false;
+            var commandResults = await _commandMediator.Execute(new ICommand[] { _createCommand });
+            Assert.True(commandResults.All(cr => cr.Value.FactsGenerated.Any()));
+        }
+
+        [Fact]
+        public async Task ShouldReturnSuccessfulCommandResultIfShouldPersistIsFalseAndDataIsValid()
+        {
+            //while(!Debugger.IsAttached) Thread.Sleep(500);
+            _createCommand.ShouldPersist = false;
+            var commandResults = await _commandMediator.Execute(new ICommand[] { _createCommand });
+            Assert.True(commandResults.All(cr => cr.Value.Status == ResultStatus.Success));
+        }
+
+        [Fact]
+        public async Task ShouldReturnFailedCommandResultIfShouldPersistIsFalseAndDataIsInvalid()
+        {
+            //while(!Debugger.IsAttached) Thread.Sleep(500);
+            _createCommand.ShouldPersist = false;
+            _createCommand.Entity.Data = "Invalid";
+            var commandResults = await _commandMediator.Execute(new ICommand[] { _createCommand });
+            Assert.True(commandResults.All(cr => cr.Value.Status == ResultStatus.Failure));
         }
 
         [Fact]
