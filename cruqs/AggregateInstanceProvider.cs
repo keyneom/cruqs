@@ -106,6 +106,7 @@ namespace cruqs
 
         public Task UnLockAggregateRoots(IEnumerable<Guid> aggregateRootIds)
         {
+            // See comment in `LockAggregateRoots` as it applies to this method as well
             var tasks = aggregateRootIds.AsParallel().Select(async aggregateRootId =>
             {
                 await _writeLocker.Release(aggregateRootId.ToString());
@@ -122,6 +123,7 @@ namespace cruqs
         // It would be nice to modify this to allow work to proceed as soon as the lock is resolved for the given aggregate
         public Task LockAggregateRoots(IEnumerable<Guid> aggregateRootIds)
         {
+            // Really we should be calling the Lock overload that takes an IEnumerable of strings, but this gives an example implementation in the case that the underlying lock management can't handle multiple entries at once
             var tasks = aggregateRootIds.AsParallel().Select(async aggregateRootId =>
             {
                 var attainedLock = false;
