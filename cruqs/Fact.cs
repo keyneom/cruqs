@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Threading.Tasks;
 using System.Collections.Generic;
+using cruqs.helpers;
 
 namespace cruqs
 {
@@ -13,12 +14,7 @@ namespace cruqs
         Guid EntityId { get; }
     }
 
-    public interface IFact<TFlatModel> : IFact where TFlatModel : IFlatModel {}
-
-    public interface IEntityFact<TFlatModel> : IFact<TFlatModel> where TFlatModel : IFlatModel
-    {
-        TFlatModel Entity { get; }
-    }
+    public interface IFact<TFlatModel> : IFact where TFlatModel : IFlatModel { }
 
     public interface IPersistedFact
     {
@@ -32,17 +28,17 @@ namespace cruqs
         IFact Fact { get; }
     }
 
-    public class Created<TFlatModel> : IEntityFact<TFlatModel> where TFlatModel : IFlatModel
+    public class Created<TFlatModel> : IFact<TFlatModel> where TFlatModel : IFlatModel
     {
         public Guid AggregateRootId { get; set; }
         public Guid EntityId { get; set; }
-        public TFlatModel Entity { get; set; }
+        public Dictionary<PropertyName, PropertyValue> Entity { get; set; }
 
-        public Created() {}
-        public Created(Guid aggregateRootId, TFlatModel entity)
+        public Created() { }
+        public Created(Guid aggregateRootId, Dictionary<PropertyName, PropertyValue> entity)
         {
             AggregateRootId = aggregateRootId;
-            EntityId = entity.Id;
+            EntityId = entity["Id"].ToGuid();
             Entity = entity;
         }
     }
@@ -53,8 +49,8 @@ namespace cruqs
         public Guid EntityId { get; set; }
 
         public Dictionary<PropertyName, PropertyValue> Updates { get; set; }
-        
-        public Updated() {}
+
+        public Updated() { }
         public Updated(Guid aggregateRootId, Guid entityId, Dictionary<PropertyName, PropertyValue> updates)
         {
             AggregateRootId = aggregateRootId;
@@ -68,7 +64,7 @@ namespace cruqs
         public Guid AggregateRootId { get; set; }
         public Guid EntityId { get; set; }
 
-        public Deleted() {}
+        public Deleted() { }
         public Deleted(Guid aggregateRootId, Guid entityId)
         {
             AggregateRootId = aggregateRootId;

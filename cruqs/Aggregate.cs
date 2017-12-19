@@ -42,7 +42,7 @@ namespace cruqs
 
         public virtual async Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate, bool toPersistedState) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel
         {
-            if(HasOne.Contains(typeof(TNestedFlatModel)))
+            if (HasOne.Contains(typeof(TNestedFlatModel)))
             {
                 HasOneNestedAggregates[typeof(TNestedFlatModel)] = nestedAggregate;
                 if (toPersistedState) HasOnePersistedNestedAggregates[typeof(TNestedFlatModel)] = nestedAggregate;
@@ -54,7 +54,7 @@ namespace cruqs
                     HasManyNestedAggregates[typeof(TNestedFlatModel)] = existingNestedAggregates = new Dictionary<Guid, IAggregate>();
                 }
                 existingNestedAggregates[nestedAggregate.InMemoryState.Id] = nestedAggregate;
-                
+
                 if (toPersistedState)
                 {
                     if (!HasManyPersistedNestedAggregates.TryGetValue(typeof(TNestedFlatModel), out var existingPersistedNestedAggregates)) HasManyPersistedNestedAggregates[typeof(TNestedFlatModel)] = existingPersistedNestedAggregates = new Dictionary<Guid, IAggregate>();
@@ -69,15 +69,15 @@ namespace cruqs
 
         public virtual void ResetNestedAggregates()
         {
-            foreach(var nestedAggregate in HasOneNestedAggregates.Values)
+            foreach (var nestedAggregate in HasOneNestedAggregates.Values)
             {
                 nestedAggregate.ResetNestedAggregates();
             }
             HasOneNestedAggregates.Clear();
 
-            foreach(var nestedAggregateDictionary in HasManyNestedAggregates.Values)
+            foreach (var nestedAggregateDictionary in HasManyNestedAggregates.Values)
             {
-                foreach(var nestedAggregate in nestedAggregateDictionary.Values)
+                foreach (var nestedAggregate in nestedAggregateDictionary.Values)
                 {
                     nestedAggregate.ResetNestedAggregates();
                 }
@@ -88,7 +88,7 @@ namespace cruqs
 
         public virtual async Task ApplyFacts(IEnumerable<IFact> facts, bool toPersistedState)
         {
-            foreach(var fact in facts)
+            foreach (var fact in facts)
             {
                 await ApplyFact(fact, toPersistedState: toPersistedState);
             }
@@ -96,11 +96,11 @@ namespace cruqs
 
         public virtual async Task ApplyFact(IFact fact, bool toPersistedState)
         {
-            switch(fact)
+            switch (fact)
             {
                 case Created<TFlatModel> created:
-                    InMemoryState = (TFlatModel) created.Entity.Clone();
-                    PersistedState = toPersistedState ? (TFlatModel) created.Entity.Clone() : PersistedState;
+                    InMemoryState = typeof(TFlatModel).Create<TFlatModel>(created.Entity);
+                    PersistedState = toPersistedState ? typeof(TFlatModel).Create<TFlatModel>(created.Entity) : PersistedState;
                     break;
                 case Updated<TFlatModel> updated:
                     typeof(TFlatModel).Update(InMemoryState, updated.Updates);
@@ -121,7 +121,7 @@ namespace cruqs
         {
             var facts = new List<IFact>();
 
-            switch(command)
+            switch (command)
             {
                 case Create<TFlatModel> create:
                     facts.Add(new Created<TFlatModel>(create.AggregateRootId, create.Entity));
@@ -140,20 +140,20 @@ namespace cruqs
         }
 
         public virtual async Task<ICommandResult> Validate(ICommandResult commandResult)
-        { 
+        {
             var entityId = InMemoryState?.Id;
             if (entityId == null) commandResult.AddError("Aggregate is null.");
             if (entityId == Guid.Empty) commandResult.AddError("EntityId is Empty, for safety adding an error.");
 
             // Each Aggregate ensures that all of it's children are validated as well
-            foreach(var nestedAggregate in HasOneNestedAggregates.Values)
+            foreach (var nestedAggregate in HasOneNestedAggregates.Values)
             {
                 await nestedAggregate.Validate(commandResult);
             }
 
-            foreach(var nestedAggregateGrouping in HasManyNestedAggregates.Values)
+            foreach (var nestedAggregateGrouping in HasManyNestedAggregates.Values)
             {
-                foreach(var nestedAggregate in nestedAggregateGrouping.Values)
+                foreach (var nestedAggregate in nestedAggregateGrouping.Values)
                 {
                     await nestedAggregate.Validate(commandResult);
                 }

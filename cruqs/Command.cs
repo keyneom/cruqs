@@ -15,7 +15,7 @@ namespace cruqs
         bool ShouldPersist { get; }
     }
 
-    public interface ICommand<TFlatModel> : ICommand where TFlatModel : IFlatModel {}
+    public interface ICommand<TFlatModel> : ICommand where TFlatModel : IFlatModel { }
 
     public abstract class Command<TFlatModel> : ICommand<TFlatModel> where TFlatModel : IFlatModel
     {
@@ -27,13 +27,13 @@ namespace cruqs
 
     public class Create<TFlatModel> : Command<TFlatModel> where TFlatModel : IFlatModel
     {
-        public TFlatModel Entity { get; set; }
+        public Dictionary<PropertyName, PropertyValue> Entity { get; set; }
     }
-    
+
     public class Update<TFlatModel> : Command<TFlatModel> where TFlatModel : IFlatModel
     {
         public Dictionary<PropertyName, PropertyValue> Updates { get; set; }
     }
-    
-    public class Delete<TFlatModel> : Command<TFlatModel> where TFlatModel : IFlatModel {}
+
+    public class Delete<TFlatModel> : Command<TFlatModel> where TFlatModel : IFlatModel { }
 }
