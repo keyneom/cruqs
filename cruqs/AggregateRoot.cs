@@ -19,7 +19,7 @@ namespace cruqs
 
     public abstract class AggregateRoot<TFlatModel> : Aggregate<TFlatModel>, IAggregateRoot<TFlatModel> where TFlatModel : IFlatModel
     {
-        private readonly IAggregateInstanceProvider _aggregateInstanceProvider; 
+        private readonly IAggregateInstanceProvider _aggregateInstanceProvider;
 
         public List<IFact> PersistedFacts { get; set; }
         public List<IFact> UnprocessedFacts { get; set; }
@@ -32,9 +32,10 @@ namespace cruqs
             _aggregateInstanceProvider = aggregateInstanceProvider;
         }
 
-        public override async Task AttachToParent(bool toPersistedState)
+        public override Task AttachToParent(bool toPersistedState)
         {
             // Since we are the RootAggregate we don't need to attach to a parent
+            return Task.CompletedTask;
         }
 
         public async Task<ICommandResult> Handle(ICommand command)
@@ -56,14 +57,14 @@ namespace cruqs
 
         public async Task<ICommandResult> ProcessFacts(Guid commandId, IEnumerable<IFact> facts)
         {
-            ICommandResult result = new CommandResult(commandId) {FactsGenerated = facts};
+            ICommandResult result = new CommandResult(commandId) { FactsGenerated = facts };
             UnprocessedFacts.AddRange(facts);
             await ApplyFacts(facts, toPersistedState: false);
             result = await Validate(result);
 
             return result;
         }
-        
+
         public override async Task<IEnumerable<IFact>> GetFacts(ICommand command)
         {
             var rootCommand = command as ICommand<TFlatModel>;
@@ -75,7 +76,7 @@ namespace cruqs
             {
                 // If the command is for an entity that we can't handle directly then the EntityId should not be the same as the AggregateRootId
                 if (command.EntityId == command.AggregateRootId) throw new Exception("The EntityId should not equal the AggregateId if the command is for a FlatModel other than the RootAggregate's FlatModel");
-                
+
                 var nestedAggregate = _aggregateInstanceProvider.GetAggregate(entityId: command.EntityId, flatModelType: new Lazy<Type>(() =>
                 {
                     return command.GetType().GetInterface(typeof(ICommand<>).Name).GetGenericArguments()[0];

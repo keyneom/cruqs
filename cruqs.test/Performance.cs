@@ -21,6 +21,23 @@ namespace cruqs.test
         }
 
         [Fact]
+        public void TestCreate()
+        {
+            var c = new Dictionary<string, string>()
+            {
+                {"StringData", "Updated!"},
+                {"BooleanData", "true"},
+                {"GuidData", Guid.NewGuid().ToString()},
+                {"IntegerData", "-13"},
+                {"DoubleData", "12.33333"},
+                {"DateTimeData", "2017-10-4"}
+            };
+            var t = typeof(TestDataClass).Create<TestDataClass>(c);
+            Console.WriteLine("Create Worked!!!");
+            Console.WriteLine(t);
+        }
+
+        [Fact]
         public void UpdatePerformance()
         {
             //while(!Debugger.IsAttached) Thread.Sleep(500);

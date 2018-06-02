@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using cruqs.helpers;
+using System.Linq;
 
 namespace cruqs
 {
@@ -40,7 +41,7 @@ namespace cruqs
         public Dictionary<Type, Dictionary<Guid, IAggregate>> HasManyNestedAggregates = new Dictionary<Type, Dictionary<Guid, IAggregate>>();
         public Dictionary<Type, Dictionary<Guid, IAggregate>> HasManyPersistedNestedAggregates = new Dictionary<Type, Dictionary<Guid, IAggregate>>();
 
-        public virtual async Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate, bool toPersistedState) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel
+        public virtual Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate, bool toPersistedState) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel
         {
             if (HasOne.Contains(typeof(TNestedFlatModel)))
             {
@@ -65,6 +66,7 @@ namespace cruqs
             {
                 throw new NotImplementedException($"The NestedAggregate for the FlatModel: {typeof(TNestedFlatModel)} is neither in the HasOne nor in the HasMany sets. You probably want to add it to one of the two in order to get things working. If neither of those fit the situation well then you'll want to override and probably call this base method after and special casing.");
             }
+            return Task.CompletedTask;
         }
 
         public virtual void ResetNestedAggregates()
@@ -94,7 +96,7 @@ namespace cruqs
             }
         }
 
-        public virtual async Task ApplyFact(IFact fact, bool toPersistedState)
+        public virtual Task ApplyFact(IFact fact, bool toPersistedState)
         {
             switch (fact)
             {
@@ -113,11 +115,12 @@ namespace cruqs
                 default:
                     throw new NotImplementedException($"Unknown fact type: {fact.GetType()}. You will need to override to add support!");
             }
+            return Task.CompletedTask;
         }
 
         public abstract Task AttachToParent(bool toPersistedState);
 
-        public virtual async Task<IEnumerable<IFact>> GetFacts(ICommand command)
+        public virtual Task<IEnumerable<IFact>> GetFacts(ICommand command)
         {
             var facts = new List<IFact>();
 
@@ -136,7 +139,7 @@ namespace cruqs
                     throw new NotImplementedException($"Unknown command type: {command.GetType()}. You will need to override to add support!");
             }
 
-            return facts;
+            return Task.FromResult(facts.AsEnumerable());
         }
 
         public virtual async Task<ICommandResult> Validate(ICommandResult commandResult)

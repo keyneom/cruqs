@@ -7,7 +7,7 @@ namespace cruqs
 {
     public interface ICommandMediator
     {
-        Task<Dictionary<Guid,ICommandResult>> Execute(IEnumerable<ICommand> commands, bool continueOnFailure = false);
+        Task<Dictionary<Guid, ICommandResult>> Execute(IEnumerable<ICommand> commands, bool continueOnFailure = false);
     }
 
     public class CommandMediator : ICommandMediator
@@ -31,12 +31,12 @@ namespace cruqs
             var errorEncountered = false;
             try
             {
-                foreach(var command in commands)
+                foreach (var command in commands)
                 {
                     currentCommand = command;
                     var aggregateRoot = await _aggregateInstanceProvider.GetAggregateRoot(aggregateRootId: command.AggregateRootId, flatModelType: new Lazy<Type>(() =>
                     {
-                        return command.GetType().GetInterfaces().FirstOrDefault(t => t.GetGenericTypeDefinition() == typeof(ICommand<>))?.GetGenericArguments()[0];
+                        return command.GetType().GetInterfaces().Where(t => t.IsGenericType).FirstOrDefault(t => t.GetGenericTypeDefinition() == typeof(ICommand<>))?.GetGenericArguments()[0];
                     }));
 
                     var commandResult = await aggregateRoot.Handle(command);
@@ -58,10 +58,10 @@ namespace cruqs
                     }
                 }
             }
-            catch(Exception ex)
+            catch (Exception ex)
             {
                 errorEncountered = true;
-                commandResults[currentCommand.CommandId] = new CommandResult(currentCommand.CommandId, errors: new List<string> { ex.Message });
+                commandResults[currentCommand.CommandId] = new CommandResult(currentCommand.CommandId, errors: new List<string> { ex.ToString() });
             }
             finally
             {
@@ -76,20 +76,19 @@ namespace cruqs
                         // Should we just have the repository publish the facts as well?
                         await _factRepository.Persist(factsToPersist);
                     }
-                    catch(Exception ex)
+                    catch (Exception)
                     {
-                        foreach(var ar in _aggregateInstanceProvider.GetInstantiatedAggregateRoots())
+                        foreach (var ar in _aggregateInstanceProvider.GetInstantiatedAggregateRoots())
                         {
                             await ar.UndoFacts(ar.UnprocessedFacts);
                         }
-                        foreach(var commandResult in commandResults)
+                        foreach (var commandResult in commandResults)
                         {
                             commandResult.Value.AddError("Failed persisting to DB");
                         }
                     }
 
-                    // Since this is just going to die with the end of the request should we not even worry about updating the persisted state?
-                    foreach(var ar in _aggregateInstanceProvider.GetInstantiatedAggregateRoots())
+                    foreach (var ar in _aggregateInstanceProvider.GetInstantiatedAggregateRoots())
                     {
                         ar.PersistedFacts.AddRange(ar.UnprocessedFacts);
                         ar.UnprocessedFacts.Clear();
@@ -99,7 +98,7 @@ namespace cruqs
                 }
                 else
                 {
-                    foreach(var ar in _aggregateInstanceProvider.GetInstantiatedAggregateRoots())
+                    foreach (var ar in _aggregateInstanceProvider.GetInstantiatedAggregateRoots())
                     {
                         await ar.UndoFacts(ar.UnprocessedFacts);
                     }

@@ -23,7 +23,7 @@ namespace cruqs.helpers
             {
                 return _propInfoCache[type][propertyName];
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 var propInfo = _propInfoCache[type] = type.GetProperties().ToDictionary((p) => p.Name, (p) => p);
                 return propInfo[propertyName];
@@ -37,7 +37,7 @@ namespace cruqs.helpers
             {
                 return _propInfoCache[type];
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 var propInfos = _propInfoCache[type] = type.GetProperties().ToDictionary((p) => p.Name, (p) => p);
                 return propInfos;
@@ -51,7 +51,7 @@ namespace cruqs.helpers
             {
                 return (Func<T, object>)_propGetterCache[propertyInfo];
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 var getterDelegate = _propGetterCache[propertyInfo] = Delegate.CreateDelegate(typeof(Func<T, object>), propertyInfo.GetGetMethod(nonPublic: true));
                 return (Func<T, object>)getterDelegate;
@@ -65,7 +65,7 @@ namespace cruqs.helpers
             {
                 return (Action<T, object>)_propSetterCache[propertyInfo];
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 var instanceExpression = Expression.Parameter(propertyInfo.DeclaringType, "i");
                 var argument = Expression.Parameter(typeof(object), "a");
