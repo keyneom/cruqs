@@ -125,7 +125,7 @@ namespace cruqs.test
             };
         }
 
-        public void Dispose()
+        void Dispose()
         {
             // Cleanup if any
         }
@@ -148,7 +148,7 @@ namespace cruqs.test
             foreach (var propKv in _createCommand.Entity)
             {
                 var objectVal = typeof(TFlatModel).GetProperty(propKv.Key).GetValue(_rootAggregate.InMemoryState, null);
-                objectVal.ToString().ToUpperInvariant().ShouldBeEquivalentTo(propKv.Value.ToUpperInvariant());
+                objectVal.ToString().ToUpperInvariant().Should().BeEquivalentTo(propKv.Value.ToUpperInvariant());
             }
         }
 

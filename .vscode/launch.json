@@ -9,7 +9,7 @@
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build",
-            "program": "${workspaceRoot}/cruqs.test/bin/Debug/netcoreapp2.0/cruqs.test.dll",
+            "program": "${workspaceRoot}/cruqs.test/bin/Debug/netcoreapp3.0/cruqs.test.dll",
             "args": [],
             "cwd": "${workspaceRoot}",
             "stopAtEntry": false,

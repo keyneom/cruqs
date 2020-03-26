@@ -58,7 +58,7 @@ namespace cruqs.test
 
             Time(() =>
             {
-                t.StringData = u.ContainsKey("StringData") ? u["StringData"]: t.StringData;
+                t.StringData = u.ContainsKey("StringData") ? u["StringData"] : t.StringData;
                 t.BooleanData = u.ContainsKey("BooleanData") ? Boolean.Parse(u["BooleanData"]) : t.BooleanData;
                 t.GuidData = u.ContainsKey("GuidData") ? Guid.Parse(u["GuidData"]) : t.GuidData;
                 t.IntegerData = u.ContainsKey("IntegerData") ? int.Parse(u["IntegerData"]) : t.IntegerData;
@@ -72,7 +72,7 @@ namespace cruqs.test
             Time(() =>
             {
                 var properties = t.GetType().GetCachedProperties();
-                foreach(var update in u)
+                foreach (var update in u)
                 {
                     var property = properties[update.Key];
                     var val = TypeDescriptor.GetConverter(property.PropertyType).ConvertFromString(update.Value);
@@ -107,9 +107,9 @@ namespace cruqs.test
             Time(() =>
             {
                 var stringData = t.GetType().GetProperty("StringData");
-                var stringDataVal = stringData.GetValue(t,p);
+                var stringDataVal = stringData.GetValue(t, p);
             }, "ReflectionValue");
-            
+
             var stringDataCached = t.GetType().GetCachedProperties();
             Time(() =>
             {
@@ -132,29 +132,30 @@ namespace cruqs.test
             {
                 t.StringData = "1";
             }, "Direct");
-            
-            var p = new object[1]{"1"};
+
+            var p = new object[1] { "1" };
             Time(() =>
             {
                 var stringData = t.GetType().GetCachedProperty("StringData");
                 var setterMethod = stringData.GetSetMethod();
-                setterMethod.Invoke(t,p);
+                setterMethod.Invoke(t, p);
             }, "ReflectionInvoke");
-                
+
 
             Time(() =>
-            {var stringData = t.GetType().GetCachedProperty("StringData");
-                stringData.SetValue(t,"1");
-            },"ReflectionValue");
+            {
+                var stringData = t.GetType().GetCachedProperty("StringData");
+                stringData.SetValue(t, "1");
+            }, "ReflectionValue");
 
             var properties = t.GetType().GetCachedProperties();
             Time(() =>
             {
                 var stringDataSetter = properties["StringData"].PropertySetter<TestDataClass>();
                 stringDataSetter(t, "1");
-            },"Expression");
+            }, "Expression");
         }
-        
+
         void Time(Action thingToTime, string name, int numberOfRuns = 1000000)
         {
             var start = DateTime.UtcNow.Ticks;
@@ -162,7 +163,7 @@ namespace cruqs.test
             {
                 thingToTime();
             }
-            Console.WriteLine($"{((DateTime.UtcNow.Ticks - start)/10000)} :{name}");
+            Console.WriteLine($"{((DateTime.UtcNow.Ticks - start) / 10000)} :{name}");
         }
     }
 }
