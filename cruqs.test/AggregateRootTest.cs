@@ -21,6 +21,7 @@ namespace cruqs.test
         public AggregateInstanceProvider _aggregateInstanceProvider { get; set; }
         public TRootAggregate _rootAggregate { get; set; }
         public TNestedAggregate _nestedAggregate { get; set; }
+        public TDoubleNestedAggregate _doubleNestedAggregate { get; set; }
         public CommandMediator _commandMediator { get; set; }
 
         Guid _flatModelId;
@@ -28,6 +29,7 @@ namespace cruqs.test
         Update<TFlatModel> _updateCommand;
         Delete<TFlatModel> _deleteCommand;
         Create<TNestedFlatModel> _createNestedCommand;
+        Create<TDoubleNestedFlatModel> _createDoubleNestedCommand;
 
         public AggregateRootTest()
         {
@@ -39,6 +41,7 @@ namespace cruqs.test
             _aggregateInstanceProvider = new AggregateInstanceProvider(_mockContainer.Object, _mockFactRepository.Object, _mockWriteLocker.Object);
             _rootAggregate = new TRootAggregate(_aggregateInstanceProvider);
             _nestedAggregate = new TNestedAggregate(_aggregateInstanceProvider);
+            _doubleNestedAggregate = new TDoubleNestedAggregate(_aggregateInstanceProvider);
             _commandMediator = new CommandMediator(_aggregateInstanceProvider, _mockFactRepository.Object);
 
             #region ContainerSetup
@@ -60,6 +63,12 @@ namespace cruqs.test
             _mockContainer
                 .Setup(c => c.GetInstance(typeof(IAggregate<TNestedFlatModel>)))
                 .Returns(_nestedAggregate);
+            _mockContainer
+                .Setup(c => c.GetInstance<IAggregate<TDoubleNestedFlatModel>>())
+                .Returns(_doubleNestedAggregate);
+            _mockContainer
+                .Setup(c => c.GetInstance(typeof(IAggregate<TDoubleNestedFlatModel>)))
+                .Returns(_doubleNestedAggregate);
             #endregion
 
             #region FactRepositorySetup
@@ -121,6 +130,20 @@ namespace cruqs.test
                     { nameof(TNestedFlatModel.Id), nestedAggregateId.ToString() },
                     { nameof(TNestedFlatModel.ParentId), _flatModelId.ToString() },
                     { nameof(TNestedFlatModel.Deleted), "false" },
+                }
+            };
+            var doubleNestedAggregateId = Guid.NewGuid();
+            _createDoubleNestedCommand = new Create<TDoubleNestedFlatModel>()
+            {
+                CommandId = Guid.NewGuid(),
+                AggregateRootId = _flatModelId,
+                EntityId = doubleNestedAggregateId,
+                Entity = new Dictionary<string, string>()
+                {
+                    { nameof(TDoubleNestedFlatModel.Id), doubleNestedAggregateId.ToString() },
+                    { nameof(TDoubleNestedFlatModel.ParentId), nestedAggregateId.ToString() },
+                    { nameof(TDoubleNestedFlatModel.DoubleNestedValue), "Valid" },
+                    { nameof(TDoubleNestedFlatModel.Deleted), "false" },
                 }
             };
         }
@@ -302,6 +325,35 @@ namespace cruqs.test
                 _createNestedCommand,
             });
             Assert.False(_rootAggregate.HasOneNestedAggregates.ContainsValue(_nestedAggregate));
+        }
+
+        
+        [Fact]
+        public async Task DoubleNestedAggregateIsAddedCorrectlyWhenCreated()
+        {
+            // while(!Debugger.IsAttached) Thread.Sleep(500);
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+                _createNestedCommand,
+                _createDoubleNestedCommand,
+            });
+            Assert.True(_nestedAggregate.HasManyNestedAggregates[typeof(TDoubleNestedFlatModel)].ContainsValue(_doubleNestedAggregate));
+        }
+
+        
+        [Fact]
+        public async Task CommandResultFailsIfDoubleNestedValueIsInvalid()
+        {
+            while(!Debugger.IsAttached) Thread.Sleep(500);
+            _createDoubleNestedCommand.Entity[nameof(TDoubleNestedFlatModel.DoubleNestedValue)] = "Invalid";
+            var commandResults = await _commandMediator.Execute(new ICommand[]
+            {
+                _createCommand,
+                _createNestedCommand,
+                _createDoubleNestedCommand,
+            });
+            Assert.True(commandResults.Any(cr => cr.Value.Status == ResultStatus.Failure && cr.Value.Errors.Any(e => e.Contains("DoubleNestedValue is invalid"))));
         }
     }
 }
