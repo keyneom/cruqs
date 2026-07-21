@@ -87,6 +87,12 @@ namespace cruqs
 
         public override async Task ApplyFact(IFact fact, bool toPersistedState)
         {
+            if (fact is SnapshotFact snapshot)
+            {
+                await ApplySnapshotFact(snapshot, toPersistedState);
+                return;
+            }
+
             var rootFact = fact as IFact<TFlatModel>;
             if (rootFact != null)
             {
@@ -102,6 +108,53 @@ namespace cruqs
                 await nestedAggregate.ApplyFact(fact, toPersistedState);
                 await nestedAggregate.AttachToParent(toPersistedState);
             }
+        }
+
+        /// <summary>
+        /// Restores root + nested entity state from a snapshot, then allows tail facts to apply.
+        /// </summary>
+        protected virtual async Task ApplySnapshotFact(SnapshotFact snapshot, bool toPersistedState)
+        {
+            ResetNestedAggregates();
+            InMemoryState = default;
+            if (toPersistedState) PersistedState = default;
+
+            foreach (var entity in snapshot.Entities)
+            {
+                var flatModelType = ResolveType(entity.FlatModelType)
+                    ?? throw new InvalidOperationException($"Unable to resolve flat model type '{entity.FlatModelType}' from snapshot.");
+
+                var isRoot = entity.EntityId == snapshot.AggregateRootId
+                    && (flatModelType == typeof(TFlatModel) || typeof(TFlatModel).IsAssignableFrom(flatModelType));
+
+                if (isRoot)
+                {
+                    InMemoryState = cruqs.helpers.PropertyInfoExtensions.Create<TFlatModel>(typeof(TFlatModel), entity.State);
+                    if (toPersistedState)
+                    {
+                        PersistedState = cruqs.helpers.PropertyInfoExtensions.Create<TFlatModel>(typeof(TFlatModel), entity.State);
+                    }
+                    continue;
+                }
+
+                var nested = _aggregateInstanceProvider.GetAggregate(new Lazy<Type>(() => flatModelType), entity.EntityId);
+                var createdType = typeof(Created<>).MakeGenericType(flatModelType);
+                var created = (IFact)Activator.CreateInstance(createdType);
+                createdType.GetProperty("AggregateRootId").SetValue(created, snapshot.AggregateRootId);
+                createdType.GetProperty("EntityId").SetValue(created, entity.EntityId);
+                createdType.GetProperty("Entity").SetValue(created, entity.State);
+                await nested.ApplyFact(created, toPersistedState);
+                await nested.AttachToParent(toPersistedState);
+            }
+        }
+
+        static Type ResolveType(string typeName)
+        {
+            if (string.IsNullOrWhiteSpace(typeName)) return null;
+            return Type.GetType(typeName, throwOnError: false)
+                ?? AppDomain.CurrentDomain.GetAssemblies()
+                    .Select(a => a.GetType(typeName, throwOnError: false))
+                    .FirstOrDefault(t => t != null);
         }
     }
 }

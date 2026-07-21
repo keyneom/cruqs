@@ -48,10 +48,10 @@ namespace cruqs.test
             HasMany.Add(typeof(TDoubleNestedFlatModel));
         }
 
-        public override async Task AttachToParent(bool toPersistedState)
+        public override Task AttachToParent(bool toPersistedState)
         {
-            var parentAggregate = _aggregateInstanceProvider.GetAggregate<TFlatModel>(InMemoryState.ParentId);
-            await parentAggregate.AddNestedAggregate<TNestedAggregate,TNestedFlatModel>(this, toPersistedState);
+            return AttachToParentAggregate<TNestedAggregate, TNestedFlatModel, TFlatModel>(
+                _aggregateInstanceProvider, InMemoryState.ParentId, this, toPersistedState);
         }
     }
 
@@ -70,10 +70,10 @@ namespace cruqs.test
             _aggregateInstanceProvider = aggregateInstanceProvider;
         }
 
-        public override async Task AttachToParent(bool toPersistedState)
+        public override Task AttachToParent(bool toPersistedState)
         {
-            var parentAggregate = _aggregateInstanceProvider.GetAggregate<TNestedFlatModel>(InMemoryState.ParentId);
-            await parentAggregate.AddNestedAggregate<TDoubleNestedAggregate,TDoubleNestedFlatModel>(this, toPersistedState);
+            return AttachToParentAggregate<TDoubleNestedAggregate, TDoubleNestedFlatModel, TNestedFlatModel>(
+                _aggregateInstanceProvider, InMemoryState.ParentId, this, toPersistedState);
         }
 
         public override async Task<ICommandResult> Validate(ICommandResult commandResult)

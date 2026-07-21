@@ -46,10 +46,35 @@ namespace cruqs
             var alreadyLoaded = AggregateRoots.TryGetValue(aggregateRootId, out var aggregateRoot);
             if (!alreadyLoaded)
             {
-                var neededType = typeof(IAggregateRoot<>).MakeGenericType(flatModelType.Value);
+                var rootFlatModelType = ResolveRootFlatModelType(aggregateRootId, flatModelType);
+                var neededType = typeof(IAggregateRoot<>).MakeGenericType(rootFlatModelType);
                 aggregateRoot = await InstantiateAggregateRoot(aggregateRootId, neededType);
             }
             return aggregateRoot;
+        }
+
+        /// <summary>
+        /// When reloading an aggregate for a nested command, prefer the root flat-model type
+        /// recorded on persisted facts so we do not look up IAggregateRoot&lt;TNested&gt;.
+        /// </summary>
+        private Type ResolveRootFlatModelType(Guid aggregateRootId, Lazy<Type> commandFlatModelType)
+        {
+            if (Facts != null
+                && Facts.TryGetValue(aggregateRootId, out var persistedFacts)
+                && persistedFacts != null
+                && persistedFacts.Count > 0)
+            {
+                var typeName = persistedFacts.First().AggregateRootType;
+                if (!string.IsNullOrWhiteSpace(typeName))
+                {
+                    var resolved = Type.GetType(typeName, throwOnError: false)
+                        ?? AppDomain.CurrentDomain.GetAssemblies()
+                            .Select(a => a.GetType(typeName, throwOnError: false))
+                            .FirstOrDefault(t => t != null);
+                    if (resolved != null) return resolved;
+                }
+            }
+            return commandFlatModelType.Value;
         }
 
         public IAggregate GetAggregate(Lazy<Type> flatModelType, Guid entityId)
@@ -117,7 +142,14 @@ namespace cruqs
             foreach (var aggregateRootId in aggregateRootIds)
             {
                 AggregateRoots.Remove(aggregateRootId);
+                if (Facts != null)
+                {
+                    Facts.Remove(aggregateRootId);
+                }
             }
+            // Nested aggregates are request-scoped under the write lock; drop them on unlock
+            // so a singleton provider cannot leak instances across Execute calls.
+            NestedAggregates.Clear();
             return _writeLocker.Release(aggregateRootIds.Select(aggId => aggId.ToString()));
         }
 

@@ -17,7 +17,8 @@ namespace cruqs
 
         Task AttachToParent(bool toPersistedState);
         void ResetNestedAggregates();
-        Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate, bool toPersistedState) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel;
+        Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate, bool toPersistedState) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : class, IFlatModel;
+        Task CollectCascadeDeleteFacts(Guid aggregateRootId, List<IFact> facts);
 
         Task<IEnumerable<IFact>> GetFacts(ICommand command);
         Task ApplyFact(IFact fact, bool toPersistedState);
@@ -42,7 +43,7 @@ namespace cruqs
         public Dictionary<Type, Dictionary<Guid, IAggregate>> HasManyNestedAggregates = new Dictionary<Type, Dictionary<Guid, IAggregate>>();
         public Dictionary<Type, Dictionary<Guid, IAggregate>> HasManyPersistedNestedAggregates = new Dictionary<Type, Dictionary<Guid, IAggregate>>();
 
-        public virtual Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate, bool toPersistedState) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : IFlatModel
+        public virtual Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate, bool toPersistedState) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : class, IFlatModel
         {
             if (HasOne.Contains(typeof(TNestedFlatModel)))
             {
@@ -77,6 +78,7 @@ namespace cruqs
                 nestedAggregate.ResetNestedAggregates();
             }
             HasOneNestedAggregates.Clear();
+            HasOnePersistedNestedAggregates.Clear();
 
             foreach (var nestedAggregateDictionary in HasManyNestedAggregates.Values)
             {
@@ -87,6 +89,54 @@ namespace cruqs
                 nestedAggregateDictionary.Clear();
             }
             HasManyNestedAggregates.Clear();
+            HasManyPersistedNestedAggregates.Clear();
+        }
+
+        /// <summary>
+        /// Validates ParentId against a live parent aggregate, then attaches under that parent.
+        /// Call from nested <see cref="AttachToParent"/> implementations for FK-like checks.
+        /// </summary>
+        protected async Task AttachToParentAggregate<TNestedAggregate, TNestedFlatModel, TParentFlatModel>(
+            IAggregateInstanceProvider provider,
+            Guid parentId,
+            TNestedAggregate self,
+            bool toPersistedState)
+            where TNestedAggregate : Aggregate<TNestedFlatModel>
+            where TNestedFlatModel : class, IFlatModel
+            where TParentFlatModel : class, IFlatModel
+        {
+            if (provider == null) throw new ArgumentNullException(nameof(provider));
+            if (parentId == Guid.Empty)
+                throw new InvalidOperationException($"FK violation: {typeof(TNestedFlatModel).Name} ParentId is empty.");
+
+            var parent = provider.GetAggregate<TParentFlatModel>(parentId);
+            if (parent == null || parent.InMemoryState == null || parent.InMemoryState.Id != parentId)
+                throw new InvalidOperationException($"FK violation: parent {parentId} of type {typeof(TParentFlatModel).Name} does not exist.");
+            if (parent.InMemoryState.Deleted)
+                throw new InvalidOperationException($"FK violation: parent {parentId} is deleted.");
+
+            await parent.AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(self, toPersistedState);
+        }
+
+        public virtual async Task CollectCascadeDeleteFacts(Guid aggregateRootId, List<IFact> facts)
+        {
+            foreach (var nestedAggregate in HasOneNestedAggregates.Values.ToList())
+            {
+                await nestedAggregate.CollectCascadeDeleteFacts(aggregateRootId, facts);
+            }
+
+            foreach (var nestedAggregateGrouping in HasManyNestedAggregates.Values.ToList())
+            {
+                foreach (var nestedAggregate in nestedAggregateGrouping.Values.ToList())
+                {
+                    await nestedAggregate.CollectCascadeDeleteFacts(aggregateRootId, facts);
+                }
+            }
+
+            if (InMemoryState != null && !InMemoryState.Deleted)
+            {
+                facts.Add(new Deleted<TFlatModel>(aggregateRootId, InMemoryState.Id));
+            }
         }
 
         public virtual async Task ApplyFacts(IEnumerable<IFact> facts, bool toPersistedState)
@@ -121,7 +171,7 @@ namespace cruqs
 
         public abstract Task AttachToParent(bool toPersistedState);
 
-        public virtual Task<IEnumerable<IFact>> GetFacts(ICommand command)
+        public virtual async Task<IEnumerable<IFact>> GetFacts(ICommand command)
         {
             var facts = new List<IFact>();
 
@@ -131,26 +181,27 @@ namespace cruqs
                     facts.Add(new Created<TFlatModel>(create.AggregateRootId, create.Entity));
                     break;
                 case Update<TFlatModel> update:
-                    facts.AddRange(GetFactsFromUpdate(update));
+                    facts.AddRange(await GetFactsFromUpdateAsync(update));
                     break;
                 case Delete<TFlatModel> delete:
-                    facts.Add(new Deleted<TFlatModel>(delete.AggregateRootId, delete.EntityId));
+                    await CollectCascadeDeleteFacts(delete.AggregateRootId, facts);
                     break;
                 default:
                     throw new NotImplementedException($"Unknown command type: {command.GetType()}. You will need to override to add support!");
             }
 
-            return Task.FromResult(facts.AsEnumerable());
+            return facts;
         }
 
         /// <summary>
         /// Spike: properties marked with <see cref="ProducesFactAttribute"/> on an Update
         /// emit a dedicated fact (e.g. Deleted) and are removed from the Updated payload.
         /// </summary>
-        protected virtual IEnumerable<IFact> GetFactsFromUpdate(Update<TFlatModel> update)
+        protected virtual async Task<IEnumerable<IFact>> GetFactsFromUpdateAsync(Update<TFlatModel> update)
         {
             var facts = new List<IFact>();
             var remainingUpdates = new Dictionary<PropertyName, PropertyValue>();
+            var emitCascadeDelete = false;
 
             foreach (var kv in update.Updates)
             {
@@ -184,7 +235,7 @@ namespace cruqs
                     // Only emit Deleted when the update is setting Deleted to true
                     if (bool.TryParse(kv.Value, out var isDeleted) && isDeleted)
                     {
-                        facts.Add(new Deleted<TFlatModel>(update.AggregateRootId, update.EntityId));
+                        emitCascadeDelete = true;
                     }
                     else
                     {
@@ -195,6 +246,11 @@ namespace cruqs
                 {
                     throw new NotImplementedException($"ProducesFact spike does not yet support fact type {factType}.");
                 }
+            }
+
+            if (emitCascadeDelete)
+            {
+                await CollectCascadeDeleteFacts(update.AggregateRootId, facts);
             }
 
             if (remainingUpdates.Count > 0)
