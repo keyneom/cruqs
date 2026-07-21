@@ -1,27 +1,118 @@
-### What is this repository for? ###
+# cruqs
 
-* A framework for a generic command-side pipeline meant to allow you to focus on the business logic and forget about the other CRUD.
+**cruqs** is a small .NET library for building CQRS apps with aggregate roots, nested aggregates, and an append-only fact (event) stream.
 
-### How do I get set up? ###
+## Why cruqs
 
-* Targets .NET 8 (`net8.0`)
-* Restore and test:
+- **Commands → facts → state** — `Create` / `Update` / `Delete` become `Created` / `Updated` / `Deleted` facts, then apply to in-memory and persisted state.
+- **Nesting** — aggregates declare `HasOne` / `HasMany` children; nested commands route through the root.
+- **Compaction (MVP)** — snapshot aggregate state and compact fact prefixes for faster reload (`FactCompactor`, see [docs/COMPACTION.md](docs/COMPACTION.md)).
+- **DI-friendly** — `cruqs.DependencyInjection` registers mediator + aggregate instance provider.
 
-```bash
-dotnet restore
-dotnet test
+## Packages
+
+| Project | Role |
+|---------|------|
+| `cruqs` | Core: aggregates, commands, facts, compaction helpers |
+| `cruqs.DependencyInjection` | `AddCruqs()` for `Microsoft.Extensions.DependencyInjection` |
+| `cruqs.test` | Unit tests |
+| `samples/cruqs.MinimalApi` | Minimal API host sample |
+
+Target framework: **net8.0**.
+
+## Getting started
+
+### 1. Define flat models and aggregates
+
+```csharp
+public class OrderModel : FlatModel
+{
+    public string Status { get; set; }
+}
+
+public class LineItemModel : FlatModel
+{
+    public Guid ParentId { get; set; }  // FK-like link to parent
+    public string Sku { get; set; }
+}
+
+public class OrderAggregate : AggregateRoot<OrderModel>
+{
+    public OrderAggregate(IAggregateInstanceProvider provider) : base(provider)
+    {
+        HasMany.Add(typeof(LineItemModel));
+    }
+}
+
+public class LineItemAggregate : Aggregate<LineItemModel>
+{
+    readonly IAggregateInstanceProvider _provider;
+    public LineItemAggregate(IAggregateInstanceProvider provider) => _provider = provider;
+
+    public override Task AttachToParent(bool toPersistedState) =>
+        AttachToParentAggregate<LineItemAggregate, LineItemModel, OrderModel>(
+            _provider, InMemoryState.ParentId, this, toPersistedState);
+}
 ```
 
-### Samples ###
+`AttachToParentAggregate` validates the parent exists and is not deleted (FK-like safety).
 
-* `samples/cruqs.MinimalApi` — thin Minimal API host using the Microsoft.Extensions.DependencyInjection adapter
+### 2. Register services
 
-### Contribution guidelines ###
+```csharp
+services.AddCruqs();
+services.AddSingleton<IFactRepository, YourFactRepository>();
+services.AddSingleton<IWriteLocker, YourWriteLocker>();
+services.AddTransient<IAggregateRoot<OrderModel>, OrderAggregate>();
+services.AddTransient<IAggregate<OrderModel>, OrderAggregate>();
+services.AddTransient<IAggregate<LineItemModel>, LineItemAggregate>();
+```
 
-To come.
-Things that would be cool though are:
+Register aggregates as **transient** (or factory) so each entity id gets its own instance.
 
-- An attribute that identifies a property as being associated with a certain fact (e.g. the `Deleted` property should produce a `Deleted<TFlatModel>` fact, even if it came through as part of an update command)
-- A generic FK validation checker (even though I hate them)
-- Switch Created fact from using the actual class to using a Dictionary instead . . . probably. That way we avoid sadness trying to replay older versions of facts (after a property is removed, added, etc.)
-- etc.
+### 3. Execute commands
+
+```csharp
+var results = await mediator.Execute(new ICommand[]
+{
+    new Create<OrderModel> { /* AggregateRootId, EntityId, Entity dict */ },
+    new Create<LineItemModel> { /* AggregateRootId = order id, ParentId in Entity */ },
+    new Update<OrderModel> { /* Updates dict */ },
+});
+```
+
+### 4. Compact when streams get long
+
+```csharp
+var snapshot = FactCompactor.CreateSnapshot(orderRoot, typeof(OrderModel), orderRoot.PersistedFacts.Count);
+var compacted = FactCompactor.Compact(orderRoot.PersistedFacts, snapshot);
+// Persist compacted stream via your IFactRepository
+```
+
+## Sample flows
+
+### Nested create + cascade delete
+
+1. Create root, then nested (and optionally double-nested) entities in one `Execute` batch.
+2. `Delete<root>` emits `Deleted` facts for **children first, then parent**.
+3. Invalid `ParentId` fails with an `FK violation` error.
+
+### Soft delete via update
+
+`FlatModel.Deleted` is marked with `[ProducesFact(typeof(Deleted<>))]`, so updating `Deleted=true` emits cascade delete facts instead of a plain `Updated`.
+
+### Reload after compaction
+
+Replay `[SnapshotFact, ...tail]`; nested graphs are restored from the snapshot, then tail facts apply.
+
+## Build & test
+
+```bash
+dotnet test cruqs.sln
+```
+
+## Design notes
+
+- Facts are the source of truth; `InMemoryState` / `PersistedState` are projections.
+- Write locks are taken per aggregate root id for the duration of `CommandMediator.Execute`.
+- Persist `IPersistedFact.AggregateRootType` as the root flat-model assembly-qualified name so nested-only commands can cold-load the correct `IAggregateRoot<>`.
