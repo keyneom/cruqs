@@ -83,10 +83,16 @@ namespace cruqs.test
 
             #region WriteLockerSetup
             _mockWriteLocker
-                .Setup(fr => fr.Lock(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>()))
+                .Setup(fr => fr.Lock(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>()))
+                .ReturnsAsync(true);
+            _mockWriteLocker
+                .Setup(fr => fr.Lock(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<TimeSpan?>()))
                 .ReturnsAsync(true);
             _mockWriteLocker
                 .Setup(fr => fr.Release(It.IsAny<string>()))
+                .ReturnsAsync(true);
+            _mockWriteLocker
+                .Setup(fr => fr.Release(It.IsAny<IEnumerable<string>>()))
                 .ReturnsAsync(true);
             #endregion
 
@@ -345,7 +351,7 @@ namespace cruqs.test
         [Fact]
         public async Task CommandResultFailsIfDoubleNestedValueIsInvalid()
         {
-            while(!Debugger.IsAttached) Thread.Sleep(500);
+            // while(!Debugger.IsAttached) Thread.Sleep(500);
             _createDoubleNestedCommand.Entity[nameof(TDoubleNestedFlatModel.DoubleNestedValue)] = "Invalid";
             var commandResults = await _commandMediator.Execute(new ICommand[]
             {
@@ -355,5 +361,27 @@ namespace cruqs.test
             });
             Assert.True(commandResults.Any(cr => cr.Value.Status == ResultStatus.Failure && cr.Value.Errors.Any(e => e.Contains("DoubleNestedValue is invalid"))));
         }
+
+        [Fact]
+        public async Task ExecuteReleasesWriteLockOnSuccess()
+        {
+            var commandResults = await _commandMediator.Execute(new ICommand[] { _createCommand });
+            Assert.True(commandResults.All(cr => cr.Value.Status == ResultStatus.Success));
+            _mockWriteLocker.Verify(
+                wl => wl.Release(It.Is<IEnumerable<string>>(ids => ids.Contains(_flatModelId.ToString()))),
+                Times.Once);
+        }
+
+        [Fact]
+        public async Task ExecuteReleasesWriteLockOnFailure()
+        {
+            _createCommand.Entity[nameof(TFlatModel.Data)] = "Invalid";
+            var commandResults = await _commandMediator.Execute(new ICommand[] { _createCommand });
+            Assert.True(commandResults.All(cr => cr.Value.Status == ResultStatus.Failure));
+            _mockWriteLocker.Verify(
+                wl => wl.Release(It.Is<IEnumerable<string>>(ids => ids.Contains(_flatModelId.ToString()))),
+                Times.Once);
+        }
+
     }
 }
