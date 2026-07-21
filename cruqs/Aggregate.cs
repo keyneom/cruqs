@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using cruqs.helpers;
 using System.Linq;
+using System.Reflection;
 
 namespace cruqs
 {
@@ -130,7 +131,7 @@ namespace cruqs
                     facts.Add(new Created<TFlatModel>(create.AggregateRootId, create.Entity));
                     break;
                 case Update<TFlatModel> update:
-                    facts.Add(new Updated<TFlatModel>(update.AggregateRootId, update.EntityId, update.Updates));
+                    facts.AddRange(GetFactsFromUpdate(update));
                     break;
                 case Delete<TFlatModel> delete:
                     facts.Add(new Deleted<TFlatModel>(delete.AggregateRootId, delete.EntityId));
@@ -140,6 +141,68 @@ namespace cruqs
             }
 
             return Task.FromResult(facts.AsEnumerable());
+        }
+
+        /// <summary>
+        /// Spike: properties marked with <see cref="ProducesFactAttribute"/> on an Update
+        /// emit a dedicated fact (e.g. Deleted) and are removed from the Updated payload.
+        /// </summary>
+        protected virtual IEnumerable<IFact> GetFactsFromUpdate(Update<TFlatModel> update)
+        {
+            var facts = new List<IFact>();
+            var remainingUpdates = new Dictionary<PropertyName, PropertyValue>();
+
+            foreach (var kv in update.Updates)
+            {
+                PropertyInfo propertyInfo;
+                try
+                {
+                    propertyInfo = typeof(TFlatModel).GetCachedProperty(kv.Key);
+                }
+                catch
+                {
+                    remainingUpdates[kv.Key] = kv.Value;
+                    continue;
+                }
+
+                var producesFact = propertyInfo.GetCustomAttribute<ProducesFactAttribute>(inherit: true);
+                if (producesFact == null)
+                {
+                    remainingUpdates[kv.Key] = kv.Value;
+                    continue;
+                }
+
+                var factType = producesFact.FactType;
+                if (factType.IsGenericTypeDefinition)
+                {
+                    factType = factType.MakeGenericType(typeof(TFlatModel));
+                }
+
+                if (factType == typeof(Deleted<TFlatModel>) ||
+                    (factType.IsGenericType && factType.GetGenericTypeDefinition() == typeof(Deleted<>)))
+                {
+                    // Only emit Deleted when the update is setting Deleted to true
+                    if (bool.TryParse(kv.Value, out var isDeleted) && isDeleted)
+                    {
+                        facts.Add(new Deleted<TFlatModel>(update.AggregateRootId, update.EntityId));
+                    }
+                    else
+                    {
+                        remainingUpdates[kv.Key] = kv.Value;
+                    }
+                }
+                else
+                {
+                    throw new NotImplementedException($"ProducesFact spike does not yet support fact type {factType}.");
+                }
+            }
+
+            if (remainingUpdates.Count > 0)
+            {
+                facts.Add(new Updated<TFlatModel>(update.AggregateRootId, update.EntityId, remainingUpdates));
+            }
+
+            return facts;
         }
 
         public virtual async Task<ICommandResult> Validate(ICommandResult commandResult)

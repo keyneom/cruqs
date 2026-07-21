@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
@@ -14,6 +14,7 @@ namespace cruqs
     public class FlatModel : IFlatModel
     {
         public Guid Id { get; set; }
+        [ProducesFact(typeof(Deleted<>))]
         public bool Deleted { get; set; }
 
         public IFlatModel Clone()
