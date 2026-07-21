@@ -1,10 +1,20 @@
 ### What is this repository for? ###
 
-* A framework for a generic command-side pipeline meant to allow you to focus on the business logic and forget about the other CRUD. 
+* A framework for a generic command-side pipeline meant to allow you to focus on the business logic and forget about the other CRUD.
 
 ### How do I get set up? ###
 
-* Uses dotnet core 2
+* Targets .NET 8 (`net8.0`)
+* Restore and test:
+
+```bash
+dotnet restore
+dotnet test
+```
+
+### Samples ###
+
+* `samples/cruqs.MinimalApi` — thin Minimal API host using the Microsoft.Extensions.DependencyInjection adapter
 
 ### Contribution guidelines ###
 
