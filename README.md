@@ -13,10 +13,11 @@
 
 | Project | Role |
 |---------|------|
-| `cruqs` | Core: aggregates, commands, facts, compaction helpers |
+| `cruqs` | Core: aggregates, commands, facts, compaction, in-memory store/locker |
 | `cruqs.DependencyInjection` | `AddCruqs()` for `Microsoft.Extensions.DependencyInjection` |
+| `cruqs.AspNetCore` | Spike: `MapCruqsAggregate<T>()` Minimal API CRUD mapping |
 | `cruqs.test` | Unit tests |
-| `samples/cruqs.MinimalApi` | Minimal API host sample |
+| `samples/cruqs.MinimalApi` | Order + line-item create/update/delete sample |
 
 Target framework: **net8.0**.
 
@@ -104,6 +105,28 @@ var compacted = FactCompactor.Compact(orderRoot.PersistedFacts, snapshot);
 ### Reload after compaction
 
 Replay `[SnapshotFact, ...tail]`; nested graphs are restored from the snapshot, then tail facts apply.
+
+## ProducesFact (beyond Deleted)
+
+`[ProducesFact(typeof(Deleted<>))]` on `FlatModel.Deleted` still emits cascade deletes.
+Other properties can emit dedicated facts, e.g. `[ProducesFact(typeof(PropertySet<>))]` on a `Status` field — updates produce `PropertySet<T>` instead of bundling into `Updated<T>`.
+
+## Structured errors & cancellation
+
+`ICommandResult.StructuredErrors` carries `CommandError` values with stable codes (`validation`, `fk_violation`, `persistence`, `cancelled`, …). Legacy `Errors` strings remain populated.
+`ICommandMediator.Execute(..., CancellationToken)` checks cancellation around lock/load/command/persist and always releases write locks.
+
+## FK validation spike
+
+`[ForeignKey(typeof(ParentModel))]` on `ParentId` plus `FkValidator` / `AttachToParentAggregate` rejects missing or deleted parents (`fk_violation`). Soft-deleted children skip FK checks so cascade deletes validate cleanly.
+
+## AspNetCore mapping spike
+
+```csharp
+app.MapCruqsAggregate<OrderModel>("/orders");
+```
+
+See `samples/cruqs.MinimalApi` for Order/LineItem registration and nested line create.
 
 ## Build & test
 

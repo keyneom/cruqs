@@ -1,10 +1,4 @@
 using System;
-using Xunit;
-using cruqs.helpers;
-using System.Threading;
-using System.Diagnostics;
-using System.Collections.Generic;
-using System.ComponentModel;
 using System.Threading.Tasks;
 
 namespace cruqs.test
@@ -12,21 +6,28 @@ namespace cruqs.test
     public class TFlatModel : FlatModel
     {
         public string Data { get; set; }
+
+        [ProducesFact(typeof(PropertySet<>))]
+        public string Status { get; set; }
     }
 
     public class TRootAggregate : AggregateRoot<TFlatModel>, IAggregateRoot<TNestedFlatModel>
     {
+        readonly IAggregateInstanceProvider _provider;
+
         public TRootAggregate(IAggregateInstanceProvider aggregateInstanceProvider) : base(aggregateInstanceProvider)
         {
+            _provider = aggregateInstanceProvider;
             HasOne.Add(typeof(TNestedFlatModel));
         }
 
+        protected override IAggregateInstanceProvider GetFkProvider() => _provider;
+
         public override async Task<ICommandResult> Validate(ICommandResult commandResult)
         {
-            // Data cannot be Invalid
             if (InMemoryState?.Data == "Invalid")
             {
-                commandResult.AddError("Data is invalid!");
+                commandResult.AddError(CommandError.Validation("Data is invalid!", target: nameof(TFlatModel.Data)));
             }
 
             return await base.Validate(commandResult);
@@ -35,6 +36,7 @@ namespace cruqs.test
 
     public class TNestedFlatModel : FlatModel
     {
+        [ForeignKey(typeof(TFlatModel))]
         public Guid ParentId { get; set; }
     }
 
@@ -48,6 +50,8 @@ namespace cruqs.test
             HasMany.Add(typeof(TDoubleNestedFlatModel));
         }
 
+        protected override IAggregateInstanceProvider GetFkProvider() => _aggregateInstanceProvider;
+
         public override Task AttachToParent(bool toPersistedState)
         {
             return AttachToParentAggregate<TNestedAggregate, TNestedFlatModel, TFlatModel>(
@@ -57,6 +61,7 @@ namespace cruqs.test
 
     public class TDoubleNestedFlatModel : FlatModel
     {
+        [ForeignKey(typeof(TNestedFlatModel))]
         public Guid ParentId { get; set; }
         public string DoubleNestedValue { get; set; }
     }
@@ -70,6 +75,8 @@ namespace cruqs.test
             _aggregateInstanceProvider = aggregateInstanceProvider;
         }
 
+        protected override IAggregateInstanceProvider GetFkProvider() => _aggregateInstanceProvider;
+
         public override Task AttachToParent(bool toPersistedState)
         {
             return AttachToParentAggregate<TDoubleNestedAggregate, TDoubleNestedFlatModel, TNestedFlatModel>(
@@ -78,10 +85,9 @@ namespace cruqs.test
 
         public override async Task<ICommandResult> Validate(ICommandResult commandResult)
         {
-            // Data cannot be Invalid
             if (InMemoryState?.DoubleNestedValue == "Invalid")
             {
-                commandResult.AddError("DoubleNestedValue is invalid!");
+                commandResult.AddError(CommandError.Validation("DoubleNestedValue is invalid!", target: nameof(TDoubleNestedFlatModel.DoubleNestedValue)));
             }
 
             return await base.Validate(commandResult);

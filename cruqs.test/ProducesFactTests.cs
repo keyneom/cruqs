@@ -135,5 +135,57 @@ namespace cruqs.test
             updateFacts.Should().ContainSingle(f => f is Updated<TFlatModel>);
             updateFacts.Should().NotContain(f => f is Deleted<TFlatModel>);
         }
+
+        [Fact]
+        public async Task UpdateStatus_ProducesPropertySetFact()
+        {
+            var update = new Update<TFlatModel>
+            {
+                CommandId = Guid.NewGuid(),
+                AggregateRootId = _flatModelId,
+                EntityId = _flatModelId,
+                Updates = new Dictionary<string, string>
+                {
+                    { nameof(TFlatModel.Status), "Shipped" },
+                }
+            };
+
+            var results = await _commandMediator.Execute(new ICommand[] { _createCommand, update });
+            results.Values.Should().OnlyContain(r => r.Status == ResultStatus.Success);
+
+            var updateFacts = results[update.CommandId].FactsGenerated.ToList();
+            updateFacts.Should().ContainSingle(f => f is PropertySet<TFlatModel>);
+            updateFacts.Should().NotContain(f => f is Updated<TFlatModel>);
+            var propertySet = updateFacts.OfType<PropertySet<TFlatModel>>().Single();
+            propertySet.PropertyName.Should().Be(nameof(TFlatModel.Status));
+            propertySet.Value.Should().Be("Shipped");
+            _rootAggregate.InMemoryState.Status.Should().Be("Shipped");
+        }
+
+        [Fact]
+        public async Task UpdateStatusAndData_ProducesPropertySetAndUpdated()
+        {
+            var update = new Update<TFlatModel>
+            {
+                CommandId = Guid.NewGuid(),
+                AggregateRootId = _flatModelId,
+                EntityId = _flatModelId,
+                Updates = new Dictionary<string, string>
+                {
+                    { nameof(TFlatModel.Data), "Valid" },
+                    { nameof(TFlatModel.Status), "Open" },
+                }
+            };
+
+            var results = await _commandMediator.Execute(new ICommand[] { _createCommand, update });
+            results.Values.Should().OnlyContain(r => r.Status == ResultStatus.Success);
+
+            var updateFacts = results[update.CommandId].FactsGenerated.ToList();
+            updateFacts.OfType<PropertySet<TFlatModel>>().Should().ContainSingle();
+            updateFacts.OfType<Updated<TFlatModel>>().Should().ContainSingle()
+                .Which.Updates.Should().ContainKey(nameof(TFlatModel.Data))
+                .And.NotContainKey(nameof(TFlatModel.Status));
+        }
+
     }
 }

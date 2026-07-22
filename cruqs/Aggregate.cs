@@ -43,6 +43,9 @@ namespace cruqs
         public Dictionary<Type, Dictionary<Guid, IAggregate>> HasManyNestedAggregates = new Dictionary<Type, Dictionary<Guid, IAggregate>>();
         public Dictionary<Type, Dictionary<Guid, IAggregate>> HasManyPersistedNestedAggregates = new Dictionary<Type, Dictionary<Guid, IAggregate>>();
 
+        /// <summary>Optional provider for <see cref="FkValidator"/> during Validate.</summary>
+        protected virtual IAggregateInstanceProvider GetFkProvider() => null;
+
         public virtual Task AddNestedAggregate<TNestedAggregate, TNestedFlatModel>(TNestedAggregate nestedAggregate, bool toPersistedState) where TNestedAggregate : Aggregate<TNestedFlatModel> where TNestedFlatModel : class, IFlatModel
         {
             if (HasOne.Contains(typeof(TNestedFlatModel)))
@@ -159,6 +162,14 @@ namespace cruqs
                     typeof(TFlatModel).Update(InMemoryState, updated.Updates);
                     if (toPersistedState) typeof(TFlatModel).Update(PersistedState, updated.Updates);
                     break;
+                case PropertySet<TFlatModel> propertySet:
+                    var single = new Dictionary<PropertyName, PropertyValue>
+                    {
+                        { propertySet.PropertyName, propertySet.Value }
+                    };
+                    typeof(TFlatModel).Update(InMemoryState, single);
+                    if (toPersistedState) typeof(TFlatModel).Update(PersistedState, single);
+                    break;
                 case Deleted<TFlatModel> deleted:
                     InMemoryState.Deleted = true;
                     if (PersistedState != null) PersistedState.Deleted = toPersistedState ? true : PersistedState.Deleted;
@@ -194,8 +205,11 @@ namespace cruqs
         }
 
         /// <summary>
-        /// Spike: properties marked with <see cref="ProducesFactAttribute"/> on an Update
-        /// emit a dedicated fact (e.g. Deleted) and are removed from the Updated payload.
+        /// Properties marked with <see cref="ProducesFactAttribute"/> on an Update
+        /// emit a dedicated fact and are removed from the Updated payload.
+        /// Supports <see cref="Deleted{TFlatModel}"/> (cascade) and any other
+        /// <see cref="IFact{TFlatModel}"/> with AggregateRootId/EntityId (plus optional
+        /// PropertyName/Value setters), including <see cref="PropertySet{TFlatModel}"/>.
         /// </summary>
         protected virtual async Task<IEnumerable<IFact>> GetFactsFromUpdateAsync(Update<TFlatModel> update)
         {
@@ -232,7 +246,6 @@ namespace cruqs
                 if (factType == typeof(Deleted<TFlatModel>) ||
                     (factType.IsGenericType && factType.GetGenericTypeDefinition() == typeof(Deleted<>)))
                 {
-                    // Only emit Deleted when the update is setting Deleted to true
                     if (bool.TryParse(kv.Value, out var isDeleted) && isDeleted)
                     {
                         emitCascadeDelete = true;
@@ -241,11 +254,11 @@ namespace cruqs
                     {
                         remainingUpdates[kv.Key] = kv.Value;
                     }
+                    continue;
                 }
-                else
-                {
-                    throw new NotImplementedException($"ProducesFact spike does not yet support fact type {factType}.");
-                }
+
+                var fact = CreateProducesFact(factType, update.AggregateRootId, update.EntityId, kv.Key, kv.Value);
+                facts.Add(fact);
             }
 
             if (emitCascadeDelete)
@@ -261,13 +274,70 @@ namespace cruqs
             return facts;
         }
 
+        /// <summary>
+        /// Instantiates a custom fact type for <see cref="ProducesFactAttribute"/>.
+        /// Prefers known constructors; falls back to property setters.
+        /// </summary>
+        protected virtual IFact CreateProducesFact(Type factType, Guid aggregateRootId, Guid entityId, string propertyName, string value)
+        {
+            if (factType == typeof(PropertySet<TFlatModel>) ||
+                (factType.IsGenericType && factType.GetGenericTypeDefinition() == typeof(PropertySet<>)))
+            {
+                return new PropertySet<TFlatModel>(aggregateRootId, entityId, propertyName, value);
+            }
+
+            var ctorWithProps = factType.GetConstructor(new[] { typeof(Guid), typeof(Guid), typeof(string), typeof(string) });
+            if (ctorWithProps != null)
+            {
+                return (IFact)ctorWithProps.Invoke(new object[] { aggregateRootId, entityId, propertyName, value });
+            }
+
+            var ctorIds = factType.GetConstructor(new[] { typeof(Guid), typeof(Guid) });
+            if (ctorIds != null)
+            {
+                var fact = (IFact)ctorIds.Invoke(new object[] { aggregateRootId, entityId });
+                TrySet(fact, "PropertyName", propertyName);
+                TrySet(fact, "Value", value);
+                TrySet(fact, "NewValue", value);
+                return fact;
+            }
+
+            var instance = (IFact)Activator.CreateInstance(factType);
+            TrySet(instance, "AggregateRootId", aggregateRootId);
+            TrySet(instance, "EntityId", entityId);
+            TrySet(instance, "PropertyName", propertyName);
+            TrySet(instance, "Value", value);
+            TrySet(instance, "NewValue", value);
+            return instance;
+        }
+
+        static void TrySet(object target, string propertyName, object value)
+        {
+            var prop = target.GetType().GetProperty(propertyName);
+            if (prop == null || !prop.CanWrite) return;
+            if (prop.PropertyType.IsInstanceOfType(value) || value == null)
+            {
+                prop.SetValue(target, value);
+                return;
+            }
+            if (prop.PropertyType == typeof(string) && value != null)
+            {
+                prop.SetValue(target, value.ToString());
+            }
+        }
+
         public virtual async Task<ICommandResult> Validate(ICommandResult commandResult)
         {
             var entityId = InMemoryState?.Id;
-            if (entityId == null) commandResult.AddError("Aggregate is null.");
-            if (entityId == Guid.Empty) commandResult.AddError("EntityId is Empty, for safety adding an error.");
+            if (entityId == null) commandResult.AddError(CommandError.Validation("Aggregate is null."));
+            if (entityId == Guid.Empty) commandResult.AddError(CommandError.Validation("EntityId is Empty, for safety adding an error.", entityId: Guid.Empty));
 
-            // Each Aggregate ensures that all of it's children are validated as well
+            var fkProvider = GetFkProvider();
+            if (fkProvider != null && InMemoryState != null)
+            {
+                commandResult.AddErrors(FkValidator.Validate(InMemoryState, fkProvider));
+            }
+
             foreach (var nestedAggregate in HasOneNestedAggregates.Values)
             {
                 await nestedAggregate.Validate(commandResult);

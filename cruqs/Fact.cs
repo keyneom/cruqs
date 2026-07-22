@@ -74,6 +74,28 @@ namespace cruqs
     }
 
     /// <summary>
+    /// Dedicated single-property fact emitted via <see cref="ProducesFactAttribute"/>
+    /// for non-delete property transitions (e.g. status changes).
+    /// </summary>
+    public class PropertySet<TFlatModel> : IFact<TFlatModel> where TFlatModel : IFlatModel
+    {
+        public Guid AggregateRootId { get; set; }
+        public Guid EntityId { get; set; }
+        public string PropertyName { get; set; }
+        public string Value { get; set; }
+
+        public PropertySet() { }
+
+        public PropertySet(Guid aggregateRootId, Guid entityId, string propertyName, string value)
+        {
+            AggregateRootId = aggregateRootId;
+            EntityId = entityId;
+            PropertyName = propertyName;
+            Value = value;
+        }
+    }
+
+    /// <summary>
     /// Point-in-time compacted state for an aggregate root and its nested entities.
     /// Replaying <see cref="SnapshotFact"/> then the tail of facts restores equivalent state
     /// without replaying compacted history.
