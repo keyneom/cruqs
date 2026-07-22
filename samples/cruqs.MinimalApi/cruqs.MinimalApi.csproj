@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../cruqs.AspNetCore/cruqs.AspNetCore.csproj" />
     <ProjectReference Include="../../cruqs.DependencyInjection/cruqs.DependencyInjection.csproj" />
     <ProjectReference Include="../../cruqs/cruqs.csproj" />
   </ItemGroup>

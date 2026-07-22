@@ -13,6 +13,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "samples", "samples", "{43A2
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "cruqs.MinimalApi", "samples\cruqs.MinimalApi\cruqs.MinimalApi.csproj", "{083B437A-52B1-4C35-B6D3-68286D12A6B2}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "cruqs.AspNetCore", "cruqs.AspNetCore\cruqs.AspNetCore.csproj", "{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -74,6 +76,18 @@ Global
 		{083B437A-52B1-4C35-B6D3-68286D12A6B2}.Release|x64.Build.0 = Release|Any CPU
 		{083B437A-52B1-4C35-B6D3-68286D12A6B2}.Release|x86.ActiveCfg = Release|Any CPU
 		{083B437A-52B1-4C35-B6D3-68286D12A6B2}.Release|x86.Build.0 = Release|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Debug|x64.Build.0 = Debug|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Debug|x86.Build.0 = Debug|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Release|x64.ActiveCfg = Release|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Release|x64.Build.0 = Release|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Release|x86.ActiveCfg = Release|Any CPU
+		{DBA0FC28-0A54-4E8D-B43D-E403F38FF578}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{083B437A-52B1-4C35-B6D3-68286D12A6B2} = {43A24F8C-455F-41C9-93A3-F3E8A7BF22C8}

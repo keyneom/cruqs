@@ -1,86 +1,115 @@
 using cruqs;
+using cruqs.AspNetCore;
 using cruqs.DependencyInjection;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddCruqs();
-builder.Services.AddSingleton<IFactRepository, InMemoryFactRepository>();
+builder.Services.AddSingleton<IFactRepository>(sp =>
+{
+    var repo = new InMemoryFactRepository();
+    repo.ResolveAggregateRootType = _ => typeof(OrderModel).AssemblyQualifiedName!;
+    return repo;
+});
 builder.Services.AddSingleton<IWriteLocker, InMemoryWriteLocker>();
+builder.Services.AddTransient<IAggregateRoot<OrderModel>, OrderAggregate>();
+builder.Services.AddTransient<IAggregate<OrderModel>, OrderAggregate>();
+builder.Services.AddTransient<IAggregate<LineItemModel>, LineItemAggregate>();
 
 var app = builder.Build();
 
-app.MapGet("/", (ICommandMediator mediator, IAggregateInstanceProvider aggregates) => Results.Ok(new
+app.MapGet("/", () => Results.Ok(new
 {
     name = "cruqs Minimal API sample",
-    mediator = mediator.GetType().FullName,
-    aggregateInstanceProvider = aggregates.GetType().FullName,
-    tip = "Register your IAggregate/IAggregateRoot implementations, then call ICommandMediator.Execute from your endpoints."
+    endpoints = new[]
+    {
+        "POST /orders",
+        "PATCH /orders/{id}",
+        "DELETE /orders/{id}",
+        "POST /orders/{orderId}/lines",
+        "GET /orders/{id}/facts",
+    }
 }));
+
+app.MapCruqsAggregate<OrderModel>("/orders");
+
+app.MapPost("/orders/{orderId:guid}/lines", async (
+    Guid orderId,
+    CreateEntityRequest body,
+    ICommandMediator mediator,
+    CancellationToken ct) =>
+{
+    var lineId = body.EntityId == Guid.Empty ? Guid.NewGuid() : body.EntityId;
+    var entity = body.Entity ?? new Dictionary<string, string>();
+    entity[nameof(LineItemModel.Id)] = lineId.ToString();
+    entity[nameof(LineItemModel.ParentId)] = orderId.ToString();
+    if (!entity.ContainsKey(nameof(LineItemModel.Deleted)))
+        entity[nameof(LineItemModel.Deleted)] = "false";
+
+    var command = new Create<LineItemModel>
+    {
+        CommandId = Guid.NewGuid(),
+        AggregateRootId = orderId,
+        EntityId = lineId,
+        Entity = entity,
+    };
+
+    var results = await mediator.Execute(new ICommand[] { command }, cancellationToken: ct);
+    var result = results[command.CommandId];
+    var payload = new
+    {
+        entityId = lineId,
+        status = result.Status.ToString(),
+        errors = result.StructuredErrors.Select(e => new { e.Code, e.Message, e.Target }),
+    };
+    return result.Status == ResultStatus.Success ? Results.Ok(payload) : Results.BadRequest(payload);
+});
+
+app.MapGet("/orders/{id:guid}/facts", async (Guid id, IFactRepository repo) =>
+{
+    var facts = await repo.GetAllFactsForAggregate(id);
+    return Results.Ok(facts.Select(f => new
+    {
+        f.FactId,
+        f.EntityId,
+        type = f.Fact.GetType().Name,
+        f.CreatedAt,
+    }));
+});
 
 app.Run();
 
-file sealed class InMemoryWriteLocker : IWriteLocker
+public class OrderModel : FlatModel
 {
-    private readonly HashSet<string> _locks = new();
-    private readonly object _gate = new();
+    public string Status { get; set; } = "Open";
+    public string Customer { get; set; } = "";
+}
 
-    public Task<bool> Lock(string aggregateId, string lockingInstanceId, TimeSpan? optionalExpiration = null)
-    {
-        lock (_gate) return Task.FromResult(_locks.Add(aggregateId));
-    }
+public class LineItemModel : FlatModel
+{
+    [ForeignKey(typeof(OrderModel))]
+    public Guid ParentId { get; set; }
+    public string Sku { get; set; } = "";
+    public int Quantity { get; set; } = 1;
+}
 
-    public Task<bool> Lock(IEnumerable<string> aggregateIds, string lockingInstanceId, TimeSpan? optionalExpiration = null)
+public class OrderAggregate : AggregateRoot<OrderModel>
+{
+    public OrderAggregate(IAggregateInstanceProvider provider) : base(provider)
     {
-        lock (_gate)
-        {
-            foreach (var id in aggregateIds)
-            {
-                _locks.Add(id);
-            }
-            return Task.FromResult(true);
-        }
-    }
-
-    public Task<bool> Release(string aggregateId)
-    {
-        lock (_gate) return Task.FromResult(_locks.Remove(aggregateId));
-    }
-
-    public Task<bool> Release(IEnumerable<string> aggregateIds)
-    {
-        lock (_gate)
-        {
-            foreach (var id in aggregateIds)
-            {
-                _locks.Remove(id);
-            }
-            return Task.FromResult(true);
-        }
+        HasMany.Add(typeof(LineItemModel));
     }
 }
 
-file sealed class InMemoryFactRepository : IFactRepository
+public class LineItemAggregate : Aggregate<LineItemModel>
 {
-    public Task Persist(IEnumerable<IFact> facts) => Task.CompletedTask;
+    readonly IAggregateInstanceProvider _provider;
 
-    public Task<IPersistedFact> GetFactById(Guid factId) =>
-        Task.FromResult<IPersistedFact>(null!);
+    public LineItemAggregate(IAggregateInstanceProvider provider) => _provider = provider;
 
-    public Task<IQueryable<IPersistedFact>> GetAllAsync() =>
-        Task.FromResult(Enumerable.Empty<IPersistedFact>().AsQueryable());
+    protected override IAggregateInstanceProvider GetFkProvider() => _provider;
 
-    public Task<IQueryable<IPersistedFact>> GetAllSinceTimeStampAsync(DateTimeOffset dateTimeOffset) =>
-        GetAllAsync();
-
-    public Task<IQueryable<IPersistedFact>> GetAllFactsForAggregate(Guid aggregateId) =>
-        GetAllAsync();
-
-    public Task<IDictionary<Guid, IReadOnlyCollection<IPersistedFact>>> GetFactsByAggregateRootIds(IEnumerable<Guid> aggregateIds)
-    {
-        IDictionary<Guid, IReadOnlyCollection<IPersistedFact>> result =
-            aggregateIds.ToDictionary(
-                id => id,
-                _ => (IReadOnlyCollection<IPersistedFact>)Array.Empty<IPersistedFact>());
-        return Task.FromResult(result);
-    }
+    public override Task AttachToParent(bool toPersistedState) =>
+        AttachToParentAggregate<LineItemAggregate, LineItemModel, OrderModel>(
+            _provider, InMemoryState.ParentId, this, toPersistedState);
 }
